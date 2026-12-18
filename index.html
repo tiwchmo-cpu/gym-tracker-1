@@ -50,12 +50,11 @@
 </style>
 </head>
 <body>
-<header>Gym Tracker <span style="font-size:13px;color:#888;font-weight:400">Version 3</span></header>
+<header>Gym Tracker <span style="font-size:13px;color:#888;font-weight:400">Version 4</span></header>
 <nav>
   <button data-tab="log" class="active">Training</button>
   <button data-tab="import">Import</button>
   <button data-tab="progress">Verlauf</button>
-  <button data-tab="year">Rückblick</button>
 </nav>
 
 <section id="log" class="active">
@@ -77,6 +76,8 @@
   <input id="importDate" type="date">
   <button class="primary" id="preview">Prüfen</button>
   <div id="importOut"></div>
+  <h3>Dein Plan</h3>
+  <div id="planOut"></div>
 </section>
 
 <section id="progress">
@@ -91,11 +92,6 @@
   </select>
   <canvas id="chart" width="600" height="440"></canvas>
   <div id="pstats" class="card"></div>
-</section>
-
-<section id="year">
-  <select id="yearSel"></select>
-  <div id="yearOut"></div>
 </section>
 
 <script>
@@ -225,10 +221,59 @@ function parseNotes(text) {
 }
 
 let pending = null;
+// Vorschau nach dem Prüfen: alles direkt änderbar, erst "Alles speichern" übernimmt es
+function renderPreview() {
+  const items = pending.items;
+  const dayKeys = Object.keys(pending.days).sort();
+  const dayHtml = dayKeys.map(d => {
+    const exs = pending.days[d].exercises;
+    const rows = exs.map(name => {
+      const it = items.find(x => x.ex === name);
+      return `<div class="entry"><input data-pv="exname" data-d="${d}" data-old="${esc(name)}" value="${esc(name)}"><input style="width:80px" type="text" inputmode="decimal" data-pv="w" data-old="${esc(name)}" value="${it ? it.weight : ''}" placeholder="kg"><input style="width:110px" data-pv="r" data-old="${esc(name)}" value="${it ? it.reps.join('/') : ''}" placeholder="8/8/8"><button class="del" data-pv="rm" data-d="${d}" data-old="${esc(name)}">✕</button></div>`;
+    }).join('');
+    return `<div class="card"><div class="entry"><b>${DAYS[d]}</b><input data-pv="dayname" data-d="${d}" value="${esc(pending.days[d].name)}"></div>${rows}</div>`;
+  }).join('');
+  const sets = items.reduce((s, p) => s + p.reps.length, 0);
+  $('importOut').innerHTML = dayHtml + `<div class="muted">${items.length} Übungen, ${sets} Sätze erkannt. Du kannst alles noch ändern.</div><button class="primary" id="doImport">Alles speichern</button>`;
+  $('importOut').querySelectorAll('[data-pv]').forEach(el => {
+    const d = el.dataset.d, f = el.dataset.pv;
+    if (f === 'dayname') el.oninput = () => { pending.days[d].name = el.value; };
+    if (f === 'exname') el.oninput = () => {
+      const old = el.dataset.old;
+      const it = pending.items.find(x => x.ex === old);
+      const i = pending.days[d].exercises.indexOf(old);
+      if (i >= 0) pending.days[d].exercises[i] = el.value;
+      if (it) it.ex = el.value;
+      $('importOut').querySelectorAll('[data-old]').forEach(x => { if (x.dataset.old === old) x.dataset.old = el.value; });
+    };
+    if (f === 'w') el.oninput = () => { const it = pending.items.find(x => x.ex === el.dataset.old); if (it) it.weight = num(el.value) || 0; };
+    if (f === 'r') el.oninput = () => { const it = pending.items.find(x => x.ex === el.dataset.old); if (it) it.reps = el.value.split('/').map(s => parseInt(s)).filter(n => !isNaN(n)); };
+    if (f === 'rm') el.onclick = () => {
+      const old = el.dataset.old;
+      pending.days[d].exercises = pending.days[d].exercises.filter(x => x !== old);
+      pending.items = pending.items.filter(x => x.ex !== old);
+      renderPreview();
+    };
+  });
+  $('doImport').onclick = () => {
+    const d = $('importDate').value || today();
+    pending.items.forEach(p => p.reps.forEach(r => entries.push({ id: Date.now() + Math.random(), ex: p.ex, weight: p.weight, reps: r, date: d })));
+    Object.keys(pending.days).forEach(k => { plan[k] = pending.days[k]; });
+    persist(); persistPlan();
+    $('importText').value = '';
+    $('importOut').innerHTML = '<div class="card">Gespeichert. Dein Plan steht unten und im Reiter Training.</div>';
+    render();
+  };
+}
+
 $('preview').onclick = () => {
   pending = parseNotes($('importText').value);
-  const items = pending.items;
-  if (!items.length && !Object.keys(pending.days).length) { $('importOut').innerHTML = '<div class="card muted">Nichts erkannt. Prüfe, ob die Notizen Tagesüberschriften und Übungszeilen mit Gewicht und darunter die Wiederholungen enthalten.</div>'; return; }
+  if (!pending.items.length && !Object.keys(pending.days).length) { $('importOut').innerHTML = '<div class="card muted">Nichts erkannt. Prüfe, ob die Notizen Tagesüberschriften und Übungszeilen mit Gewicht und darunter die Wiederholungen enthalten.</div>'; return; }
+  renderPreview();
+};
+
+function oldPreviewUnused() {
+  const items = [];
   const sets = items.reduce((s, p) => s + p.reps.length, 0);
   const dayLines = Object.keys(pending.days).sort().map(d => `<div class="entry"><b>${DAYS[d]}</b><span>${esc(pending.days[d].name)}, ${pending.days[d].exercises.length} Übungen</span></div>`).join('');
   $('importOut').innerHTML = `<div class="card">${dayLines}</div><div class="card">` + items.map(p =>
@@ -381,9 +426,8 @@ function renderYear() {
 }
 
 $('pex').onchange = $('range').onchange = renderProgress;
-$('yearSel').onchange = renderYear;
 
-function render() { renderDays(); renderLog(); renderProgress(); renderYear(); }
+function render() { renderDays(); renderLog(); renderProgress(); renderPlan(); }
 render();
 </script>
 </body>
