@@ -57,10 +57,11 @@
   .planvals label { color: #888; font-size: 13px; flex: none; }
   .planvals input { margin: 0; text-align: center; }
   canvas { width: 100%; height: 220px; background: #1c1c1c; border-radius: 12px; }
+  html.light { filter: invert(1) hue-rotate(180deg); }
 </style>
 </head>
 <body>
-<header>Gym Tracker <span style="font-size:13px;color:#888;font-weight:400">Version 12</span></header>
+<header>Gym Tracker <span style="font-size:13px;color:#888;font-weight:400">Version 13</span><button id="themeBtn" class="del" style="float:right;color:#aaa;font-size:22px">◐</button></header>
 <nav>
   <button data-tab="log" class="active">Training</button>
   <button data-tab="import">Import</button>
@@ -73,12 +74,15 @@
   <div id="comeback"></div>
   <div class="setbtns" style="margin:0 0 6px"><select id="restSel" style="margin:0"><option value="60">1:00</option><option value="90">1:30</option><option value="120">2:00</option><option value="180">3:00</option><option value="240">4:00</option></select><button id="restGo">Pause starten</button><button id="restStop">Stopp</button></div>
   <label class="muted" style="display:block;margin-bottom:8px"><input type="checkbox" id="restAuto" style="width:auto;margin:0 8px 0 0;vertical-align:middle">Nach dem Speichern automatisch starten</label>
+  <select id="shortSel"><option value="0">Voll-Training</option><option value="20">Kurz-Training: 20 Min</option><option value="30">Kurz-Training: 30 Min</option><option value="45">Kurz-Training: 45 Min</option></select>
+  <div class="card" id="light"></div>
   <div id="timerBar" class="pr" style="display:none;background:#1e293b;color:#93c5fd"></div>
   <div id="dayTitle" class="muted"></div>
   <button class="primary" id="moveDay" style="background:#2a2a2a">Tag verschieben</button>
   <div id="moveRow" class="days" style="display:none"></div>
   <div id="prMsg"></div>
   <div id="dayList" class="card"></div>
+  <div class="muted">Satz-Typ antippen: W = Aufwärmen, D = Dropset, S = Supersatz</div>
   <div class="muted">Neue Übung zu diesem Tag</div>
   <div class="addex">
     <input id="newEx" placeholder="Übung, zum Beispiel Bankdrücken">
@@ -102,12 +106,14 @@
   <div id="planOut"></div>
   <h3>Datensicherung</h3>
   <button class="primary" id="exportBtn">Daten sichern (Datei laden)</button>
+  <button class="primary" id="csvBtn" style="background:#2a2a2a">Verlauf als CSV laden</button>
   <textarea id="backupText" placeholder="Zum Wiederherstellen: Sicherung hier einfügen" style="height:100px"></textarea>
   <button class="primary" id="restoreBtn" style="background:#2a2a2a">Sicherung wiederherstellen</button>
 </section>
 
 <section id="progress">
   <div id="wstats" class="card"></div>
+  <div class="card"><span class="muted">Wochenziel (Trainingstage)</span><select id="goalSel"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></div>
   <select id="pex"></select>
   <select id="range">
     <option value="7">1 Woche</option>
@@ -124,6 +130,10 @@
     <button id="bwSave">+</button>
   </div>
   <canvas id="bwChart" width="600" height="300"></canvas>
+  <h3>Körperfett und Maße</h3>
+  <select id="msSel"><option>Körperfett %</option><option>Taille cm</option><option>Brust cm</option><option>Arm cm</option><option>Oberschenkel cm</option></select>
+  <div class="addex"><input id="msVal" type="text" inputmode="decimal" placeholder="Wert"><button id="msSave">+</button></div>
+  <div id="msList" class="card"></div>
   <div id="pstats" class="card"></div>
 </section>
 
@@ -231,10 +241,10 @@ function setsOf(ex) {
   const key = date + '|' + ex;
   if (!draft[key]) {
     const saved = entries.filter(e => e.ex === ex && e.date === date).sort((a, b) => a.id - b.id);
-    if (saved.length) draft[key] = saved.map(s => ({ w: s.weight, r: s.reps, id: s.id }));
+    if (saved.length) draft[key] = saved.map(s => ({ w: s.weight, r: s.reps, t: s.t || '', id: s.id }));
     else {
       const prev = lastSetsOf(ex, date);
-      draft[key] = prev.length ? prev.map(s => ({ w: s.weight, r: s.reps, id: null })) : [{ w: 0, r: 0, id: null }];
+      draft[key] = prev.length ? prev.map(s => ({ w: s.weight, r: s.reps, t: s.t || '', id: null })) : [{ w: 0, r: 0, id: null }];
     }
     persistDraft();
   }
@@ -244,15 +254,15 @@ function setsOf(ex) {
 // Speichert alle Sätze einer Übung für den gewählten Tag. Alte Einträge desselben Tages werden ersetzt.
 function saveEx(ex) {
   const { key, sets, date } = setsOf(ex);
-  const prevBest = entries.filter(e => e.ex === ex && e.date !== date).reduce((m, e) => Math.max(m, e1rm(e)), 0);
+  const prevBest = entries.filter(e => e.ex === ex && e.date !== date && e.t !== 'W').reduce((m, e) => Math.max(m, e1rm(e)), 0);
   entries = entries.filter(e => !(e.ex === ex && e.date === date));
   let best = 0, bestSet = null;
   sets.forEach(s => {
     if (!(s.w > 0) && !(s.r > 0)) return;
-    const entry = { id: Date.now() + Math.random(), ex, weight: s.w || 0, reps: s.r || 0, date };
+    const entry = { id: Date.now() + Math.random(), ex, weight: s.w || 0, reps: s.r || 0, date, t: s.t || '' };
     entries.push(entry);
     s.id = entry.id;
-    if (e1rm(entry) > best) { best = e1rm(entry); bestSet = entry; }
+    if (s.t !== 'W' && e1rm(entry) > best) { best = e1rm(entry); bestSet = entry; }
   });
   persist();
   delete draft[key];
@@ -399,6 +409,84 @@ function renderPlan() {
   });
 }
 
+// ---------- Version 13: Kurz-Training, Ampel, Maße, Ziel, Theme, CSV ----------
+let shortN = 0;
+$('shortSel').onchange = () => { shortN = Math.floor(parseInt($('shortSel').value) / 7); renderLog(); };
+
+if (!localStorage.getItem('gymGoal')) localStorage.setItem('gymGoal', String(Object.values(plan).filter(p => p.name !== 'Pause' && p.exercises.length).length || 3));
+$('goalSel').value = localStorage.getItem('gymGoal');
+$('goalSel').onchange = () => { localStorage.setItem('gymGoal', $('goalSel').value); renderWeek(); };
+
+if (localStorage.getItem('gymTheme') === 'light') document.documentElement.classList.add('light');
+$('themeBtn').onclick = () => { const l = document.documentElement.classList.toggle('light'); localStorage.setItem('gymTheme', l ? 'light' : 'dark'); };
+
+$('csvBtn').onclick = () => {
+  const rows = ['Datum;Übung;Gewicht;Wiederholungen;Typ'].concat([...entries].sort((a, b) => a.date.localeCompare(b.date)).map(e => [e.date, '"' + e.ex.replace(/"/g, '""') + '"', String(e.weight).replace('.', ','), e.reps, e.t || ''].join(';')));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.join('\n')], { type: 'text/csv' }));
+  a.download = 'gym-verlauf-' + today() + '.csv';
+  a.click();
+};
+
+// Rekorde je Wiederholungszahl und Vergleich mit dem Training davor
+function extraStats(ex) {
+  const all = entries.filter(e => e.ex === ex && e.t !== 'W');
+  const best = {};
+  all.forEach(e => { if (e.reps > 0 && (!best[e.reps] || e.weight > best[e.reps])) best[e.reps] = e.weight; });
+  const reps = Object.keys(best).map(Number).sort((a, b) => a - b).slice(0, 8);
+  let h = reps.length ? '<br><br><b>Rekorde je Wiederholungen</b><br>' + reps.map(n => n + ' Wdh: ' + best[n] + ' kg').join(' · ') : '';
+  const ds = [...new Set(all.map(e => e.date))].sort();
+  if (ds.length > 1) {
+    const vol = d => Math.round(all.filter(e => e.date === d).reduce((s, e) => s + e.weight * e.reps, 0));
+    const a = ds[ds.length - 1], b = ds[ds.length - 2], dv = vol(a) - vol(b);
+    h += `<br><br><b>Letztes Training im Vergleich</b><br>${a}: ${vol(a)} kg Volumen<br>${b}: ${vol(b)} kg Volumen (${dv >= 0 ? '+' : ''}${dv} kg)`;
+  }
+  return h;
+}
+
+// Körperfett und Maße
+function renderMs() {
+  const list = JSON.parse(localStorage.getItem('gymMeasure') || '[]').sort((a, b) => a.date.localeCompare(b.date));
+  const names = [...new Set(list.map(m => m.name))];
+  $('msList').innerHTML = names.length ? names.map(n => {
+    const l = list.filter(m => m.name === n), c = l[l.length - 1], p = l[l.length - 2];
+    const d = p ? (c.v - p.v >= 0 ? '+' : '') + (c.v - p.v).toFixed(1) + ' seit ' + p.date : c.date;
+    return `<div class="entry"><span>${esc(n)}</span><span><b>${c.v}</b> <span class="muted">${d}</span></span></div>`;
+  }).join('') : '<span class="muted">Noch nichts eingetragen.</span>';
+}
+$('msSave').onclick = () => {
+  const v = num($('msVal').value), name = $('msSel').value;
+  if (isNaN(v)) return;
+  const list = JSON.parse(localStorage.getItem('gymMeasure') || '[]').filter(m => !(m.date === today() && m.name === name));
+  list.push({ date: today(), name, v });
+  localStorage.setItem('gymMeasure', JSON.stringify(list));
+  $('msVal').value = '';
+  renderMs();
+};
+
+// Trainingsampel: Schlaf, Muskelkater und die letzten Tage
+function renderLight() {
+  const date = today(), all = JSON.parse(localStorage.getItem('gymReady') || '{}'), r = all[date] || {};
+  const opt = (arr, cur) => arr.map(([v, t]) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${t}</option>`).join('');
+  let msg = '';
+  if (r.sleep && r.sore !== undefined && r.sore !== '') {
+    const since = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
+    const recent = new Set(entries.filter(e => e.date >= since && e.date < date).map(e => e.date)).size;
+    const pts = (r.sleep < 6 ? 2 : r.sleep < 7 ? 1 : 0) + r.sore + (recent >= 3 ? 1 : 0);
+    const c = pts <= 1 ? ['#14532d', '#86efac', 'Grün: normales Training'] : pts === 2 ? ['#422006', '#fdba74', 'Gelb: eventuell etwas weniger Belastung'] : ['#450a0a', '#fca5a5', 'Rot: Erholung könnte sinnvoll sein'];
+    msg = `<div class="pr" style="background:${c[0]};color:${c[1]}">${c[2]}</div>`;
+  }
+  $('light').innerHTML = `<div class="muted">Ampel für heute</div><div class="setbtns"><select id="lgSleep" style="margin:0">${opt([['', 'Schlaf?'], [5, 'unter 6 h'], [6, '6 bis 7 h'], [7, '7 h oder mehr']], r.sleep || '')}</select><select id="lgSore" style="margin:0">${opt([['', 'Muskelkater?'], [0, 'keiner'], [1, 'leicht'], [2, 'stark']], r.sore === undefined ? '' : r.sore)}</select></div>${msg}`;
+  ['lgSleep', 'lgSore'].forEach(id => $(id).onchange = () => {
+    const a = JSON.parse(localStorage.getItem('gymReady') || '{}');
+    a[date] = a[date] || {};
+    a[date].sleep = parseInt($('lgSleep').value) || 0;
+    a[date].sore = $('lgSore').value === '' ? '' : parseInt($('lgSore').value);
+    localStorage.setItem('gymReady', JSON.stringify(a));
+    renderLight();
+  });
+}
+
 // Notizen pro Übung
 function getNote(ex) { return (JSON.parse(localStorage.getItem('gymNotes') || '{}'))[ex] || ''; }
 function setNote(ex, v) {
@@ -443,9 +531,10 @@ function renderLog() {
     $('dayList').innerHTML = '';
     return;
   }
-  $('dayTitle').textContent = p.name;
+  $('dayTitle').textContent = p.name + (shortN ? ' · Kurz-Training: ' + shortN + ' Übungen, 2 Sätze reichen' : '');
   if (p.name === 'Pause' || !p.exercises.length) { $('dayList').innerHTML = '<span class="muted">Pausentag.</span>'; return; }
   $('dayList').innerHTML = p.exercises.map((ex, i) => {
+    if (shortN && i >= shortN) return '';
     const { sets, date } = setsOf(ex);
     const saved = entries.some(e => e.ex === ex && e.date === date);
     // Fertige Übung: eine grüne Zeile, Tippen klappt sie wieder auf
@@ -453,7 +542,7 @@ function renderLog() {
       const n = entries.filter(e => e.ex === ex && e.date === date).length;
       return `<div class="ex closed" data-open="${esc(ex)}"><span>✓ ${esc(ex)}</span><span class="muted">${n} Sätze</span></div>`;
     }
-    const rows = sets.map((s, n) => `<div class="setrow${s.wu ? ' warm' : ''}"><button class="wu${s.wu ? ' on' : ''}" data-wu="${n}" data-ex="${esc(ex)}">W</button><span class="n">${n + 1}</span><input type="text" inputmode="decimal" value="${s.w || ''}" placeholder="0" data-ex="${esc(ex)}" data-n="${n}" data-f="w"><span class="kg">kg</span><span class="x">×</span><input type="number" inputmode="numeric" value="${s.r || ''}" placeholder="0" data-ex="${esc(ex)}" data-n="${n}" data-f="r"></div>`).join('');
+    const rows = sets.map((s, n) => `<div class="setrow${s.t === 'W' ? ' warm' : ''}"><button class="wu${s.t ? ' on' : ''}" data-wu="${n}" data-ex="${esc(ex)}">${s.t || '·'}</button><span class="n">${n + 1}</span><input type="text" inputmode="decimal" value="${s.w || ''}" placeholder="0" data-ex="${esc(ex)}" data-n="${n}" data-f="w"><span class="kg">kg</span><span class="x">×</span><input type="number" inputmode="numeric" value="${s.r || ''}" placeholder="0" data-ex="${esc(ex)}" data-n="${n}" data-f="r"></div>`).join('');
     return `<div class="ex"><div class="exhead"><b>${esc(ex)}</b><button class="del" data-rm="${i}">✕</button></div>${rows}<input class="exnote" data-note="${esc(ex)}" value="${esc(getNote(ex))}" placeholder="Notiz zur Übung" style="margin-top:10px"><div class="setbtns"><button data-more="${esc(ex)}">+ Satz</button><button data-less="${esc(ex)}">− Satz</button><button class="ok" data-save="${esc(ex)}">Speichern</button></div></div>`;
   }).join('');
   // Notiz pro Übung: wird sofort gespeichert
@@ -485,6 +574,7 @@ function renderLog() {
     persistDraft(); renderLog();
   });
   $('dayList').querySelectorAll('[data-save]').forEach(b => b.onclick = () => saveEx(b.dataset.save));
+  $('dayList').querySelectorAll('[data-wu]').forEach(b => b.onclick = () => { const { sets } = setsOf(b.dataset.ex); const s = sets[parseInt(b.dataset.wu)]; s.t = { '': 'W', W: 'D', D: 'S', S: '' }[s.t || '']; persistDraft(); renderLog(); });
   // Kreuz entfernt die Übung nur aus dem Tagesplan, die Einträge bleiben erhalten
   $('dayList').querySelectorAll('.del').forEach(el => el.onclick = () => { plan[selDay].exercises.splice(parseInt(el.dataset.rm), 1); persistPlan(); renderLog(); });
 }
@@ -504,7 +594,7 @@ $('date').onchange = renderLog;
 
 // Datensicherung: alles als Textdatei laden, oder aus eingefügtem Text wiederherstellen
 $('exportBtn').onclick = () => {
-  const data = JSON.stringify({ entries, plan, plans, weights: JSON.parse(localStorage.getItem('gymWeights') || '[]'), notes: JSON.parse(localStorage.getItem('gymNotes') || '{}') });
+  const data = JSON.stringify({ entries, plan, plans, weights: JSON.parse(localStorage.getItem('gymWeights') || '[]'), notes: JSON.parse(localStorage.getItem('gymNotes') || '{}'), measure: JSON.parse(localStorage.getItem('gymMeasure') || '[]'), goal: localStorage.getItem('gymGoal') });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
   a.download = 'gym-sicherung-' + today() + '.json';
@@ -520,6 +610,8 @@ $('restoreBtn').onclick = () => {
     if (plans.list[plans.active]) plan = plans.list[plans.active]; else plans.list[plans.active] = plan;
     localStorage.setItem('gymWeights', JSON.stringify(d.weights || []));
     localStorage.setItem('gymNotes', JSON.stringify(d.notes || {}));
+    localStorage.setItem('gymMeasure', JSON.stringify(d.measure || []));
+    if (d.goal) localStorage.setItem('gymGoal', d.goal);
     persist(); persistPlan(); render();
     $('backupText').value = '';
   } catch (e) { alert('Das ist keine gültige Sicherung.'); }
@@ -574,14 +666,19 @@ function renderWeek() {
   const thisMon = new Date(m0).toISOString().slice(0, 10), lastMon = new Date(m0 - 7 * 864e5).toISOString().slice(0, 10);
   const d30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const calc = (a, b) => {
-    const l = entries.filter(e => e.date >= a && e.date < b);
+    const l = entries.filter(e => e.date >= a && e.date < b && e.t !== 'W');
     return { days: new Set(l.map(e => e.date)).size, sets: l.length, vol: Math.round(l.reduce((s, e) => s + e.weight * e.reps, 0)) };
   };
   const cur = calc(thisMon, '9999'), prev = calc(lastMon, thisMon), mon = calc(d30, '9999');
-  const planned = Object.values(plan).filter(p => p.name !== 'Pause' && p.exercises.length).length;
+  const planned = parseInt(localStorage.getItem('gymGoal')) || 0;
+  let streak = 0;
+  for (let k = 0; k < 104; k++) {
+    const a = new Date(m0 - k * 7 * 864e5).toISOString().slice(0, 10), b = new Date(m0 - (k - 1) * 7 * 864e5).toISOString().slice(0, 10);
+    if (planned && calc(a, k === 0 ? '9999' : b).days >= planned) streak++; else if (k > 0 || !planned) break;
+  }
   const f = n => n.toLocaleString('de-DE');
   const dv = cur.vol - prev.vol;
-  $('wstats').innerHTML = `<b>Diese Woche</b><br>Trainingstage: <b>${cur.days}</b>${planned ? ' von ' + planned + ' geplant' : ''}<br>Sätze: <b>${cur.sets}</b><br>Volumen: <b>${f(cur.vol)} kg</b><br><span class="muted">Letzte Woche: ${prev.days} Tage, ${prev.sets} Sätze, ${f(prev.vol)} kg (${dv >= 0 ? '+' : ''}${f(dv)} kg)<br>Letzte 30 Tage: ${mon.days} Tage, ${mon.sets} Sätze, ${f(mon.vol)} kg</span>`;
+  $('wstats').innerHTML = `<b>Diese Woche</b><br>Trainingstage: <b>${cur.days}</b>${planned ? ' von ' + planned + ' (Ziel)' : ''}<br>Wochenserie: <b>${streak}</b> ${streak === 1 ? 'Woche' : 'Wochen'}<br>Sätze: <b>${cur.sets}</b><br>Volumen: <b>${f(cur.vol)} kg</b><br><span class="muted">Letzte Woche: ${prev.days} Tage, ${prev.sets} Sätze, ${f(prev.vol)} kg (${dv >= 0 ? '+' : ''}${f(dv)} kg)<br>Letzte 30 Tage: ${mon.days} Tage, ${mon.sets} Sätze, ${f(mon.vol)} kg</span>`;
 }
 
 function renderProgress() {
@@ -591,13 +688,13 @@ function renderProgress() {
   const ex = $('pex').value;
   const days = parseInt($('range').value);
   const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
-  const data = entries.filter(e => e.ex === ex && e.date >= since).sort((a, b) => a.date.localeCompare(b.date));
+  const data = entries.filter(e => e.ex === ex && e.date >= since && e.t !== 'W').sort((a, b) => a.date.localeCompare(b.date));
   drawChart(data);
   if (!data.length) { $('pstats').innerHTML = '<span class="muted">Keine Daten in diesem Zeitraum.</span>'; return; }
   const best = data.reduce((m, e) => e.weight > m.weight ? e : m);
   const first = e1rm(data[0]), lastv = e1rm(data[data.length - 1]);
   const diff = (lastv - first).toFixed(1);
-  $('pstats').innerHTML = `Bestes Gewicht: <b>${best.weight} kg</b> × ${best.reps}<br>Einträge: <b>${data.length}</b><br>Volumen: <b>${Math.round(data.reduce((s, e) => s + e.weight * e.reps, 0)).toLocaleString('de-DE')} kg</b><br>Veränderung (geschätztes Maximum): <b>${diff >= 0 ? '+' : ''}${diff} kg</b>`;
+  $('pstats').innerHTML = `Bestes Gewicht: <b>${best.weight} kg</b> × ${best.reps}<br>Einträge: <b>${data.length}</b><br>Volumen: <b>${Math.round(data.reduce((s, e) => s + e.weight * e.reps, 0)).toLocaleString('de-DE')} kg</b><br>Veränderung (geschätztes Maximum): <b>${diff >= 0 ? '+' : ''}${diff} kg</b>${extraStats(ex)}`;
 }
 
 function drawChart(data) {
@@ -657,7 +754,7 @@ $('bwSave').onclick = () => {
   renderBw();
 };
 
-function render() { renderPlans(); renderDays(); renderLog(); renderProgress(); renderWeek(); renderPlan(); renderBw(); }
+function render() { renderPlans(); renderLight(); renderDays(); renderLog(); renderProgress(); renderWeek(); renderPlan(); renderBw(); renderMs(); }
 render();
 </script>
 </body>
