@@ -18,11 +18,10 @@
   input, select, textarea { width: 100%; padding: 12px; margin: 6px 0; border-radius: 10px; border: 1px solid #333; background: #1c1c1c; color: #eee; font-size: 16px; font-family: inherit; }
   textarea { height: 240px; }
   button.primary { width: 100%; padding: 14px; margin-top: 8px; border: 0; border-radius: 10px; background: #3b82f6; color: #fff; font-size: 16px; font-weight: 600; }
-  button.second { width: 100%; padding: 12px; margin-top: 8px; border: 1px solid #3b82f6; border-radius: 10px; background: none; color: #3b82f6; font-size: 15px; font-weight: 600; }
   .card { background: #1c1c1c; border-radius: 12px; padding: 12px; margin: 8px 0; }
   .entry { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #2a2a2a; gap: 8px; }
   .entry:last-child { border: 0; }
-  .del { background: none; border: 0; color: #f87171; font-size: 18px; }
+  .del { background: none; border: 0; color: #f87171; font-size: 18px; flex: none; }
   .big { font-size: 30px; font-weight: 700; color: #3b82f6; }
   .muted { color: #888; font-size: 13px; }
   .pr { background: #14532d; color: #86efac; border-radius: 10px; padding: 12px; margin: 8px 0; font-weight: 600; text-align: center; }
@@ -33,6 +32,7 @@
   .done { color: #4ade80; }
   .ex { border-bottom: 1px solid #2a2a2a; padding: 10px 0; }
   .ex:last-child { border: 0; }
+  .ex.closed { background: #14532d; border-radius: 10px; padding: 12px; margin: 6px 0; border: 0; cursor: pointer; display: flex; justify-content: space-between; align-items: center; color: #86efac; font-weight: 600; }
   .exhead { display: flex; justify-content: space-between; align-items: center; }
   .exhead b { font-size: 17px; }
   .setrow { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
@@ -46,11 +46,18 @@
   .addex { display: flex; gap: 8px; }
   .addex input { margin: 0; }
   .addex button { flex: none; width: 56px; border: 0; border-radius: 10px; background: #3b82f6; color: #fff; font-size: 24px; }
+  .planrow { padding: 10px 0; border-bottom: 1px solid #2a2a2a; }
+  .planrow:last-child { border: 0; }
+  .planname { display: flex; align-items: center; gap: 8px; }
+  .planname input { margin: 0; font-weight: 600; }
+  .planvals { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .planvals label { color: #888; font-size: 13px; flex: none; }
+  .planvals input { margin: 0; text-align: center; }
   canvas { width: 100%; height: 220px; background: #1c1c1c; border-radius: 12px; }
 </style>
 </head>
 <body>
-<header>Gym Tracker <span style="font-size:13px;color:#888;font-weight:400">Version 5</span></header>
+<header>Gym Tracker <span style="font-size:13px;color:#888;font-weight:400">Version 7</span></header>
 <nav>
   <button data-tab="log" class="active">Training</button>
   <button data-tab="import">Import</button>
@@ -62,7 +69,7 @@
   <div id="dayTitle" class="muted"></div>
   <div id="prMsg"></div>
   <div id="dayList" class="card"></div>
-  <div class="label muted">Neue Übung zu diesem Tag</div>
+  <div class="muted">Neue Übung zu diesem Tag</div>
   <div class="addex">
     <input id="newEx" placeholder="Übung, zum Beispiel Bankdrücken">
     <button id="addEx">+</button>
@@ -101,8 +108,10 @@ const DRAFT = 'gymDraft';
 let entries = JSON.parse(localStorage.getItem(KEY) || '[]');
 // plan: { "0": { name: "Upper A", exercises: ["Preacher Curls", ...] }, ... } mit 0 = Montag bis 6 = Sonntag
 let plan = JSON.parse(localStorage.getItem(PLAN) || '{}');
-// draft: Entwürfe der Sätze von heute, damit nichts verloren geht, bis man auf Speichern tippt
+// draft: Entwürfe der Sätze von heute, bis man auf Speichern tippt
 let draft = JSON.parse(localStorage.getItem(DRAFT) || '{}');
+// open: Übungen, die der Nutzer nach dem Speichern wieder aufgeklappt hat
+let open = {};
 const $ = id => document.getElementById(id);
 const today = () => new Date().toISOString().slice(0, 10);
 const persist = () => localStorage.setItem(KEY, JSON.stringify(entries));
@@ -126,12 +135,6 @@ $('date').value = today();
 $('importDate').value = today();
 
 // ---------- Hilfen ----------
-function lastOf(ex) {
-  const list = entries.filter(e => e.ex === ex);
-  if (!list.length) return null;
-  return list.reduce((a, b) => (b.date > a.date || (b.date === a.date && b.id > a.id)) ? b : a);
-}
-
 // Alle Sätze vom letzten Trainingstag einer Übung, in Speicherreihenfolge
 function lastSetsOf(ex, before) {
   const list = entries.filter(e => e.ex === ex && (!before || e.date < before));
@@ -141,7 +144,7 @@ function lastSetsOf(ex, before) {
 }
 
 // ---------- Sätze von heute: Entwurf pro Übung ----------
-// Start: bereits gespeicherte Sätze von heute, sonst die Sätze vom letzten Mal, sonst ein leerer Satz
+// Start: gespeicherte Sätze von heute, sonst die Sätze vom letzten Mal, sonst ein leerer Satz
 function setsOf(ex) {
   const date = $('date').value || today();
   const key = date + '|' + ex;
@@ -173,6 +176,7 @@ function saveEx(ex) {
   persist();
   delete draft[key];
   persistDraft();
+  delete open[date + '|' + ex];
   if (!plan[selDay]) plan[selDay] = { name: 'Training', exercises: [] };
   if (plan[selDay].name !== 'Pause' && !plan[selDay].exercises.includes(ex)) { plan[selDay].exercises.push(ex); persistPlan(); }
   const isPR = bestSet && prevBest > 0 && best > prevBest + 0.01;
@@ -221,15 +225,15 @@ function parseNotes(text) {
 }
 
 let pending = null;
+
 // Vorschau nach dem Prüfen: alles direkt änderbar, erst "Alles speichern" übernimmt es
 function renderPreview() {
   const items = pending.items;
   const dayKeys = Object.keys(pending.days).sort();
   const dayHtml = dayKeys.map(d => {
-    const exs = pending.days[d].exercises;
-    const rows = exs.map(name => {
+    const rows = pending.days[d].exercises.map(name => {
       const it = items.find(x => x.ex === name);
-      return `<div class="entry"><input data-pv="exname" data-d="${d}" data-old="${esc(name)}" value="${esc(name)}"><input style="width:80px" type="text" inputmode="decimal" data-pv="w" data-old="${esc(name)}" value="${it ? it.weight : ''}" placeholder="kg"><input style="width:110px" data-pv="r" data-old="${esc(name)}" value="${it ? it.reps.join('/') : ''}" placeholder="8/8/8"><button class="del" data-pv="rm" data-d="${d}" data-old="${esc(name)}">✕</button></div>`;
+      return `<div class="planrow"><div class="planname"><input data-pv="exname" data-d="${d}" data-old="${esc(name)}" value="${esc(name)}"><button class="del" data-pv="rm" data-d="${d}" data-old="${esc(name)}">✕</button></div><div class="planvals"><label>kg</label><input style="width:80px" type="text" inputmode="decimal" data-pv="w" data-old="${esc(name)}" value="${it ? it.weight : ''}"><label>Wdh</label><input data-pv="r" data-old="${esc(name)}" value="${it ? it.reps.join('/') : ''}" placeholder="8/8/8"></div></div>`;
     }).join('');
     return `<div class="card"><div class="entry"><b>${DAYS[d]}</b><input data-pv="dayname" data-d="${d}" value="${esc(pending.days[d].name)}"></div>${rows}</div>`;
   }).join('');
@@ -272,13 +276,18 @@ $('preview').onclick = () => {
   renderPreview();
 };
 
-// Gespeicherter Plan: bleibt im Reiter Import sichtbar und änderbar
+// ---------- Gespeicherter Plan: bleibt im Reiter Import sichtbar und änderbar ----------
 function renderPlan() {
   const keys = Object.keys(plan).sort();
   if (!keys.length) { $('planOut').innerHTML = '<div class="card muted">Noch kein Plan gespeichert.</div>'; return; }
   $('planOut').innerHTML = keys.map(d => {
     const p = plan[d];
-    const rows = p.exercises.map((ex, i) => `<div class="entry"><input data-pl="ex" data-d="${d}" data-i="${i}" value="${esc(ex)}"><input style="width:70px" data-pl="w" data-d="${d}" data-i="${i}" value="${(lastSetsOf(ex)[0] || {}).weight || ''}" placeholder="kg"><input style="width:100px" data-pl="r" data-d="${d}" data-i="${i}" value="${lastSetsOf(ex).map(s => s.reps).join('/')}" placeholder="8/8/8"><button class="del" data-pl="rm" data-d="${d}" data-i="${i}">✕</button></div>`).join('');
+    const rows = p.exercises.map((ex, i) => {
+      const ls = lastSetsOf(ex);
+      const w = ls.length ? ls[0].weight : '';
+      const r = ls.map(s => s.reps).join('/');
+      return `<div class="planrow"><div class="planname"><input data-pl="ex" data-d="${d}" data-i="${i}" value="${esc(ex)}"><button class="del" data-pl="rm" data-d="${d}" data-i="${i}">✕</button></div><div class="planvals"><label>kg</label><input style="width:80px" type="text" inputmode="decimal" data-pl="w" data-d="${d}" data-i="${i}" value="${w}"><label>Wdh</label><input data-pl="r" data-d="${d}" data-i="${i}" value="${r}" placeholder="8/8/8"></div></div>`;
+    }).join('');
     return `<div class="card"><div class="entry"><b>${DAYS[d]}</b><input data-pl="day" data-d="${d}" value="${esc(p.name)}"></div>${rows}</div>`;
   }).join('');
   $('planOut').querySelectorAll('[data-pl]').forEach(el => {
@@ -287,7 +296,7 @@ function renderPlan() {
     if (f === 'ex') el.onchange = () => { const v = el.value.trim(); if (v) plan[d].exercises[i] = v; persistPlan(); renderLog(); };
     if (f === 'w' || f === 'r') el.onchange = () => {
       const ex = plan[d].exercises[i];
-      const row = el.parentElement;
+      const row = el.closest('.planrow');
       const w = num(row.querySelector('[data-pl="w"]').value) || 0;
       const reps = row.querySelector('[data-pl="r"]').value.split('/').map(s => parseInt(s)).filter(n => !isNaN(n));
       const date = today();
@@ -321,12 +330,23 @@ function renderLog() {
   $('dayList').innerHTML = p.exercises.map((ex, i) => {
     const { sets, date } = setsOf(ex);
     const saved = entries.some(e => e.ex === ex && e.date === date);
+    // Fertige Übung: eine grüne Zeile, Tippen klappt sie wieder auf
+    if (saved && !open[date + '|' + ex]) {
+      const n = entries.filter(e => e.ex === ex && e.date === date).length;
+      return `<div class="ex closed" data-open="${esc(ex)}"><span>✓ ${esc(ex)}</span><span class="muted">${n} Sätze</span></div>`;
+    }
     const rows = sets.map((s, n) => `<div class="setrow"><span class="n">${n + 1}</span><input type="text" inputmode="decimal" value="${s.w || ''}" placeholder="0" data-ex="${esc(ex)}" data-n="${n}" data-f="w"><span class="kg">kg</span><span class="x">×</span><input type="number" inputmode="numeric" value="${s.r || ''}" placeholder="0" data-ex="${esc(ex)}" data-n="${n}" data-f="r"></div>`).join('');
-    return `<div class="ex"><div class="exhead"><b class="${saved ? 'done' : ''}">${saved ? '✓ ' : ''}${esc(ex)}</b><button class="del" data-rm="${i}">✕</button></div>${rows}<div class="setbtns"><button data-more="${esc(ex)}">+ Satz</button><button data-less="${esc(ex)}">− Satz</button><button class="ok" data-save="${esc(ex)}">Speichern</button></div></div>`;
+    return `<div class="ex"><div class="exhead"><b>${esc(ex)}</b><button class="del" data-rm="${i}">✕</button></div>${rows}<div class="setbtns"><button data-more="${esc(ex)}">+ Satz</button><button data-less="${esc(ex)}">− Satz</button><button class="ok" data-save="${esc(ex)}">Speichern</button></div></div>`;
   }).join('');
+  // Zugeklappte Übung antippen: wieder aufklappen
+  $('dayList').querySelectorAll('[data-open]').forEach(el => el.onclick = () => {
+    const date = $('date').value || today();
+    open[date + '|' + el.dataset.open] = true;
+    renderLog();
+  });
   // Zahlen tippen: direkt im Entwurf merken
   $('dayList').querySelectorAll('.setrow input').forEach(inp => inp.oninput = () => {
-    const { key, sets } = setsOf(inp.dataset.ex);
+    const { sets } = setsOf(inp.dataset.ex);
     const s = sets[parseInt(inp.dataset.n)];
     if (inp.dataset.f === 'w') s.w = num(inp.value) || 0; else s.r = parseInt(inp.value) || 0;
     persistDraft();
@@ -398,41 +418,6 @@ function drawChart(data) {
   g.stroke();
   g.fillStyle = '#3b82f6';
   data.forEach((e, i) => { g.beginPath(); g.arc(x(i), y(e.weight), 5, 0, 7); g.fill(); });
-}
-
-function renderYear() {
-  const years = [...new Set(entries.map(e => e.date.slice(0, 4)))].sort().reverse();
-  if (!years.length) years.push(String(new Date().getFullYear()));
-  const cur = $('yearSel').value;
-  $('yearSel').innerHTML = years.map(y => `<option ${y === cur ? 'selected' : ''}>${y}</option>`).join('');
-  const y = $('yearSel').value;
-  const ye = entries.filter(e => e.date.startsWith(y));
-  if (!ye.length) { $('yearOut').innerHTML = '<div class="card muted">Keine Daten für dieses Jahr.</div>'; return; }
-  const days = new Set(ye.map(e => e.date)).size;
-  const volume = ye.reduce((s, e) => s + e.weight * e.reps, 0);
-  const totalReps = ye.reduce((s, e) => s + e.reps, 0);
-  const count = {};
-  ye.forEach(e => count[e.ex] = (count[e.ex] || 0) + 1);
-  const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
-  const months = {};
-  ye.forEach(e => { const m = e.date.slice(5, 7); months[m] = (months[m] || new Set()).add(e.date); });
-  const bestMonth = Object.entries(months).sort((a, b) => b[1].size - a[1].size)[0];
-  const names = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
-  let bestGain = null;
-  exercises().forEach(ex => {
-    const d = ye.filter(e => e.ex === ex).sort((a, b) => a.date.localeCompare(b.date));
-    if (d.length < 2) return;
-    const gain = e1rm(d[d.length - 1]) - e1rm(d[0]);
-    if (!bestGain || gain > bestGain.gain) bestGain = { ex, gain };
-  });
-  const heaviest = ye.reduce((m, e) => e.weight > m.weight ? e : m);
-  $('yearOut').innerHTML = `
-    <div class="card"><div class="muted">Trainingstage</div><div class="big">${days}</div></div>
-    <div class="card"><div class="muted">Bewegtes Gesamtgewicht</div><div class="big">${Math.round(volume / 1000)} Tonnen</div><div class="muted">${totalReps} Wiederholungen</div></div>
-    <div class="card"><div class="muted">Lieblingsübung</div><div class="big">${esc(top[0])}</div><div class="muted">${top[1]} Einträge</div></div>
-    <div class="card"><div class="muted">Stärkster Monat</div><div class="big">${names[parseInt(bestMonth[0]) - 1]}</div><div class="muted">${bestMonth[1].size} Trainingstage</div></div>
-    <div class="card"><div class="muted">Schwerster Satz</div><div class="big">${heaviest.weight} kg</div><div class="muted">${esc(heaviest.ex)}, ${heaviest.reps} Wiederholungen</div></div>
-    ${bestGain ? `<div class="card"><div class="muted">Größter Fortschritt</div><div class="big">${esc(bestGain.ex)}</div><div class="muted">${bestGain.gain >= 0 ? '+' : ''}${bestGain.gain.toFixed(1)} kg geschätztes Maximum</div></div>` : ''}`;
 }
 
 $('pex').onchange = $('range').onchange = renderProgress;
