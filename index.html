@@ -4,8 +4,450 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Gym">
 <title>Gym Tracker</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, system-ui, sans-serif; background: #111; color: #eee; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  header { padding: 16px; font-size: 22px; font-weight: 700; }
+  nav { display: flex; gap: 6px; padding: 0 16px 12px; }
+  nav button { flex: 1; padding: 10px 4px; border: 0; border-radius: 10px; background: #222; color: #aaa; font-size: 14px; }
+  nav button.active { background: #3b82f6; color: #fff; }
+  section { display: none; padding: 0 16px 40px; }
+  section.active { display: block; }
+  input, select, textarea { width: 100%; padding: 12px; margin: 6px 0; border-radius: 10px; border: 1px solid #333; background: #1c1c1c; color: #eee; font-size: 16px; font-family: inherit; }
+  textarea { height: 240px; }
+  button.primary { width: 100%; padding: 14px; margin-top: 8px; border: 0; border-radius: 10px; background: #3b82f6; color: #fff; font-size: 16px; font-weight: 600; }
+  button.second { width: 100%; padding: 12px; margin-top: 8px; border: 1px solid #3b82f6; border-radius: 10px; background: none; color: #3b82f6; font-size: 15px; font-weight: 600; }
+  .card { background: #1c1c1c; border-radius: 12px; padding: 12px; margin: 8px 0; }
+  .entry { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #2a2a2a; gap: 8px; }
+  .entry:last-child { border: 0; }
+  .del { background: none; border: 0; color: #f87171; font-size: 18px; }
+  .big { font-size: 30px; font-weight: 700; color: #3b82f6; }
+  .muted { color: #888; font-size: 13px; }
+  .pr { background: #14532d; color: #86efac; border-radius: 10px; padding: 12px; margin: 8px 0; font-weight: 600; text-align: center; }
+  .days { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 8px; }
+  .days button { flex: none; min-width: 46px; padding: 10px 8px; border: 0; border-radius: 10px; background: #222; color: #aaa; font-size: 14px; }
+  .days button.sel { background: #3b82f6; color: #fff; }
+  .days button.today { outline: 2px solid #3b82f6; }
+  .done { color: #4ade80; }
+  .ex { border-bottom: 1px solid #2a2a2a; padding: 10px 0; }
+  .ex:last-child { border: 0; }
+  .exhead { display: flex; justify-content: space-between; align-items: center; }
+  .exhead b { font-size: 17px; }
+  .setrow { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  .setrow .n { width: 22px; color: #888; font-size: 14px; flex: none; }
+  .setrow input { margin: 0; text-align: center; padding: 10px 4px; }
+  .setrow .x { color: #888; flex: none; }
+  .setrow .kg { flex: none; color: #888; font-size: 13px; width: 20px; }
+  .setbtns { display: flex; gap: 8px; margin-top: 10px; }
+  .setbtns button { flex: 1; padding: 11px; border: 0; border-radius: 10px; background: #2a2a2a; color: #eee; font-size: 15px; }
+  .setbtns button.ok { background: #3b82f6; color: #fff; font-weight: 600; }
+  .addex { display: flex; gap: 8px; }
+  .addex input { margin: 0; }
+  .addex button { flex: none; width: 56px; border: 0; border-radius: 10px; background: #3b82f6; color: #fff; font-size: 24px; }
+  canvas { width: 100%; height: 220px; background: #1c1c1c; border-radius: 12px; }
+</style>
+</head>
+<body>
+<header>Gym Tracker <span style="font-size:13px;color:#888;font-weight:400">Version 5</span></header>
+<nav>
+  <button data-tab="log" class="active">Training</button>
+  <button data-tab="import">Import</button>
+  <button data-tab="progress">Verlauf</button>
+</nav>
+
+<section id="log" class="active">
+  <div class="days" id="days"></div>
+  <div id="dayTitle" class="muted"></div>
+  <div id="prMsg"></div>
+  <div id="dayList" class="card"></div>
+  <div class="label muted">Neue Übung zu diesem Tag</div>
+  <div class="addex">
+    <input id="newEx" placeholder="Übung, zum Beispiel Bankdrücken">
+    <button id="addEx">+</button>
+  </div>
+  <input id="date" type="date">
+</section>
+
+<section id="import">
+  <p class="muted">Füge hier deine Notizen ein. Die App erkennt Tagesüberschriften wie "MONDAY – UPPER A" und Übungszeilen wie "Leg Press – 3×8–12 120kg" mit den Wiederholungen darunter, zum Beispiel "12/10/9". Jeder Satz wird ein Eintrag, jede Übung wird ihrem Tag zugeordnet.</p>
+  <textarea id="importText" placeholder="Notizen hier einfügen"></textarea>
+  <input id="importDate" type="date">
+  <button class="primary" id="preview">Prüfen</button>
+  <div id="importOut"></div>
+  <h3>Dein Plan</h3>
+  <div id="planOut"></div>
+</section>
+
+<section id="progress">
+  <select id="pex"></select>
+  <select id="range">
+    <option value="7">1 Woche</option>
+    <option value="30">1 Monat</option>
+    <option value="90">3 Monate</option>
+    <option value="180">6 Monate</option>
+    <option value="365">1 Jahr</option>
+    <option value="99999">Alles</option>
+  </select>
+  <canvas id="chart" width="600" height="440"></canvas>
+  <div id="pstats" class="card"></div>
+</section>
+
+<script>
+const KEY = 'gymEntries';
+const PLAN = 'gymPlan';
+const DRAFT = 'gymDraft';
+let entries = JSON.parse(localStorage.getItem(KEY) || '[]');
+// plan: { "0": { name: "Upper A", exercises: ["Preacher Curls", ...] }, ... } mit 0 = Montag bis 6 = Sonntag
+let plan = JSON.parse(localStorage.getItem(PLAN) || '{}');
+// draft: Entwürfe der Sätze von heute, damit nichts verloren geht, bis man auf Speichern tippt
+let draft = JSON.parse(localStorage.getItem(DRAFT) || '{}');
+const $ = id => document.getElementById(id);
+const today = () => new Date().toISOString().slice(0, 10);
+const persist = () => localStorage.setItem(KEY, JSON.stringify(entries));
+const persistPlan = () => localStorage.setItem(PLAN, JSON.stringify(plan));
+const persistDraft = () => localStorage.setItem(DRAFT, JSON.stringify(draft));
+const num = s => parseFloat(String(s).replace(',', '.'));
+const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const DAYNAMES = { MONDAY: 0, TUESDAY: 1, WEDNESDAY: 2, THURSDAY: 3, FRIDAY: 4, SATURDAY: 5, SUNDAY: 6, MONTAG: 0, DIENSTAG: 1, MITTWOCH: 2, DONNERSTAG: 3, FREITAG: 4, SAMSTAG: 5, SONNTAG: 6 };
+const e1rm = e => e.weight * (1 + e.reps / 30);
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+let selDay = (new Date().getDay() + 6) % 7;
+
+document.querySelectorAll('nav button[data-tab]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button, section').forEach(x => x.classList.remove('active'));
+  b.classList.add('active');
+  $(b.dataset.tab).classList.add('active');
+  render();
+});
+
+$('date').value = today();
+$('importDate').value = today();
+
+// ---------- Hilfen ----------
+function lastOf(ex) {
+  const list = entries.filter(e => e.ex === ex);
+  if (!list.length) return null;
+  return list.reduce((a, b) => (b.date > a.date || (b.date === a.date && b.id > a.id)) ? b : a);
+}
+
+// Alle Sätze vom letzten Trainingstag einer Übung, in Speicherreihenfolge
+function lastSetsOf(ex, before) {
+  const list = entries.filter(e => e.ex === ex && (!before || e.date < before));
+  if (!list.length) return [];
+  const d = list.reduce((m, e) => e.date > m ? e.date : m, '');
+  return list.filter(e => e.date === d).sort((a, b) => a.id - b.id);
+}
+
+// ---------- Sätze von heute: Entwurf pro Übung ----------
+// Start: bereits gespeicherte Sätze von heute, sonst die Sätze vom letzten Mal, sonst ein leerer Satz
+function setsOf(ex) {
+  const date = $('date').value || today();
+  const key = date + '|' + ex;
+  if (!draft[key]) {
+    const saved = entries.filter(e => e.ex === ex && e.date === date).sort((a, b) => a.id - b.id);
+    if (saved.length) draft[key] = saved.map(s => ({ w: s.weight, r: s.reps, id: s.id }));
+    else {
+      const prev = lastSetsOf(ex, date);
+      draft[key] = prev.length ? prev.map(s => ({ w: s.weight, r: s.reps, id: null })) : [{ w: 0, r: 0, id: null }];
+    }
+    persistDraft();
+  }
+  return { key, sets: draft[key], date };
+}
+
+// Speichert alle Sätze einer Übung für den gewählten Tag. Alte Einträge desselben Tages werden ersetzt.
+function saveEx(ex) {
+  const { key, sets, date } = setsOf(ex);
+  const prevBest = entries.filter(e => e.ex === ex && e.date !== date).reduce((m, e) => Math.max(m, e1rm(e)), 0);
+  entries = entries.filter(e => !(e.ex === ex && e.date === date));
+  let best = 0, bestSet = null;
+  sets.forEach(s => {
+    if (!(s.w > 0) && !(s.r > 0)) return;
+    const entry = { id: Date.now() + Math.random(), ex, weight: s.w || 0, reps: s.r || 0, date };
+    entries.push(entry);
+    s.id = entry.id;
+    if (e1rm(entry) > best) { best = e1rm(entry); bestSet = entry; }
+  });
+  persist();
+  delete draft[key];
+  persistDraft();
+  if (!plan[selDay]) plan[selDay] = { name: 'Training', exercises: [] };
+  if (plan[selDay].name !== 'Pause' && !plan[selDay].exercises.includes(ex)) { plan[selDay].exercises.push(ex); persistPlan(); }
+  const isPR = bestSet && prevBest > 0 && best > prevBest + 0.01;
+  $('prMsg').innerHTML = isPR ? `<div class="pr">Neuer persönlicher Rekord bei ${esc(ex)}: ${bestSet.weight} kg × ${bestSet.reps}</div>` : '';
+  render();
+}
+
+// ---------- Import mit Wochentagen ----------
+function parseNotes(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trim());
+  const result = [];
+  const days = {};
+  let current = null;
+  let day = null;
+  for (const line of lines) {
+    if (!line) continue;
+    // Tagesüberschrift, zum Beispiel "MONDAY – UPPER A" oder "WEDNESDAY – REST DAY"
+    const clean = line.replace(/^[^A-Za-zÄÖÜäöü]+/, '');
+    const dm = clean.match(/^([A-Za-zäöüÄÖÜ]+)\s*[–\-—]\s*(.+)$/);
+    if (dm && DAYNAMES[dm[1].toUpperCase()] !== undefined) {
+      day = DAYNAMES[dm[1].toUpperCase()];
+      const nm = dm[2].trim();
+      days[day] = { name: /rest|pause|ruhe/i.test(nm) ? 'Pause' : nm.replace(/\w\S*/g, w => w[0].toUpperCase() + w.slice(1).toLowerCase()), exercises: [] };
+      current = null;
+      continue;
+    }
+    // Wiederholungszeile, auch mit offenem Ende wie "10/"
+    if (/^\d+(\s*\/\s*\d*)*$/.test(line) && line.includes('/') || /^\d+$/.test(line) && current && !current.reps.length) {
+      if (current) current.reps = line.split('/').map(s => s.trim()).filter(s => s !== '').map(Number);
+      continue;
+    }
+    // Übungszeile: Name, Strich, Sätze×Wdh, optional Gewicht
+    const m = line.match(/^(?:\d+\.\s*)?(.+?)\s*[–\-—]\s*\d+\s*[x×]\s*\d+(?:\s*[–\-]\s*\d+)?(.*)$/i);
+    if (m) {
+      const name = m[1].replace(/\s+/g, ' ').trim();
+      const rest = m[2] || '';
+      const wm = rest.match(/(\d+(?:[.,]\d+)?)\s*(?:kg)?\s*$/i);
+      const weight = wm ? num(wm[1]) : null;
+      current = { ex: name, weight, reps: [], day };
+      result.push(current);
+      if (day !== null && days[day] && !days[day].exercises.includes(name)) days[day].exercises.push(name);
+      continue;
+    }
+  }
+  return { items: result.filter(r => r.reps.length && r.weight !== null), days };
+}
+
+let pending = null;
+// Vorschau nach dem Prüfen: alles direkt änderbar, erst "Alles speichern" übernimmt es
+function renderPreview() {
+  const items = pending.items;
+  const dayKeys = Object.keys(pending.days).sort();
+  const dayHtml = dayKeys.map(d => {
+    const exs = pending.days[d].exercises;
+    const rows = exs.map(name => {
+      const it = items.find(x => x.ex === name);
+      return `<div class="entry"><input data-pv="exname" data-d="${d}" data-old="${esc(name)}" value="${esc(name)}"><input style="width:80px" type="text" inputmode="decimal" data-pv="w" data-old="${esc(name)}" value="${it ? it.weight : ''}" placeholder="kg"><input style="width:110px" data-pv="r" data-old="${esc(name)}" value="${it ? it.reps.join('/') : ''}" placeholder="8/8/8"><button class="del" data-pv="rm" data-d="${d}" data-old="${esc(name)}">✕</button></div>`;
+    }).join('');
+    return `<div class="card"><div class="entry"><b>${DAYS[d]}</b><input data-pv="dayname" data-d="${d}" value="${esc(pending.days[d].name)}"></div>${rows}</div>`;
+  }).join('');
+  const sets = items.reduce((s, p) => s + p.reps.length, 0);
+  $('importOut').innerHTML = dayHtml + `<div class="muted">${items.length} Übungen, ${sets} Sätze erkannt. Du kannst alles noch ändern.</div><button class="primary" id="doImport">Alles speichern</button>`;
+  $('importOut').querySelectorAll('[data-pv]').forEach(el => {
+    const d = el.dataset.d, f = el.dataset.pv;
+    if (f === 'dayname') el.oninput = () => { pending.days[d].name = el.value; };
+    if (f === 'exname') el.oninput = () => {
+      const old = el.dataset.old;
+      const it = pending.items.find(x => x.ex === old);
+      const i = pending.days[d].exercises.indexOf(old);
+      if (i >= 0) pending.days[d].exercises[i] = el.value;
+      if (it) it.ex = el.value;
+      $('importOut').querySelectorAll('[data-old]').forEach(x => { if (x.dataset.old === old) x.dataset.old = el.value; });
+    };
+    if (f === 'w') el.oninput = () => { const it = pending.items.find(x => x.ex === el.dataset.old); if (it) it.weight = num(el.value) || 0; };
+    if (f === 'r') el.oninput = () => { const it = pending.items.find(x => x.ex === el.dataset.old); if (it) it.reps = el.value.split('/').map(s => parseInt(s)).filter(n => !isNaN(n)); };
+    if (f === 'rm') el.onclick = () => {
+      const old = el.dataset.old;
+      pending.days[d].exercises = pending.days[d].exercises.filter(x => x !== old);
+      pending.items = pending.items.filter(x => x.ex !== old);
+      renderPreview();
+    };
+  });
+  $('doImport').onclick = () => {
+    const d = $('importDate').value || today();
+    pending.items.forEach(p => p.reps.forEach(r => entries.push({ id: Date.now() + Math.random(), ex: p.ex, weight: p.weight, reps: r, date: d })));
+    Object.keys(pending.days).forEach(k => { plan[k] = pending.days[k]; });
+    persist(); persistPlan();
+    $('importText').value = '';
+    $('importOut').innerHTML = '<div class="card">Gespeichert. Dein Plan steht unten und im Reiter Training.</div>';
+    render();
+  };
+}
+
+$('preview').onclick = () => {
+  pending = parseNotes($('importText').value);
+  if (!pending.items.length && !Object.keys(pending.days).length) { $('importOut').innerHTML = '<div class="card muted">Nichts erkannt. Prüfe, ob die Notizen Tagesüberschriften und Übungszeilen mit Gewicht und darunter die Wiederholungen enthalten.</div>'; return; }
+  renderPreview();
+};
+
+// Gespeicherter Plan: bleibt im Reiter Import sichtbar und änderbar
+function renderPlan() {
+  const keys = Object.keys(plan).sort();
+  if (!keys.length) { $('planOut').innerHTML = '<div class="card muted">Noch kein Plan gespeichert.</div>'; return; }
+  $('planOut').innerHTML = keys.map(d => {
+    const p = plan[d];
+    const rows = p.exercises.map((ex, i) => `<div class="entry"><input data-pl="ex" data-d="${d}" data-i="${i}" value="${esc(ex)}"><input style="width:70px" data-pl="w" data-d="${d}" data-i="${i}" value="${(lastSetsOf(ex)[0] || {}).weight || ''}" placeholder="kg"><input style="width:100px" data-pl="r" data-d="${d}" data-i="${i}" value="${lastSetsOf(ex).map(s => s.reps).join('/')}" placeholder="8/8/8"><button class="del" data-pl="rm" data-d="${d}" data-i="${i}">✕</button></div>`).join('');
+    return `<div class="card"><div class="entry"><b>${DAYS[d]}</b><input data-pl="day" data-d="${d}" value="${esc(p.name)}"></div>${rows}</div>`;
+  }).join('');
+  $('planOut').querySelectorAll('[data-pl]').forEach(el => {
+    const d = el.dataset.d, i = parseInt(el.dataset.i), f = el.dataset.pl;
+    if (f === 'day') el.onchange = () => { plan[d].name = el.value.trim() || plan[d].name; persistPlan(); renderDays(); renderLog(); };
+    if (f === 'ex') el.onchange = () => { const v = el.value.trim(); if (v) plan[d].exercises[i] = v; persistPlan(); renderLog(); };
+    if (f === 'w' || f === 'r') el.onchange = () => {
+      const ex = plan[d].exercises[i];
+      const row = el.parentElement;
+      const w = num(row.querySelector('[data-pl="w"]').value) || 0;
+      const reps = row.querySelector('[data-pl="r"]').value.split('/').map(s => parseInt(s)).filter(n => !isNaN(n));
+      const date = today();
+      entries = entries.filter(e => !(e.ex === ex && e.date === date));
+      reps.forEach(rp => entries.push({ id: Date.now() + Math.random(), ex, weight: w, reps: rp, date }));
+      delete draft[date + '|' + ex];
+      persist(); persistDraft(); renderLog();
+    };
+    if (f === 'rm') el.onclick = () => { plan[d].exercises.splice(i, 1); persistPlan(); renderPlan(); renderLog(); };
+  });
+}
+
+function exercises() { return [...new Set(entries.map(e => e.ex))].sort(); }
+
+// ---------- Training: Wochentage und Übungen mit Satz-Zeilen ----------
+function renderDays() {
+  const t = (new Date().getDay() + 6) % 7;
+  $('days').innerHTML = DAYS.map((d, i) => `<button data-d="${i}" class="${i === selDay ? 'sel' : ''} ${i === t ? 'today' : ''}">${d}</button>`).join('');
+  $('days').querySelectorAll('button').forEach(b => b.onclick = () => { selDay = parseInt(b.dataset.d); renderLog(); renderDays(); });
+}
+
+function renderLog() {
+  const p = plan[selDay];
+  if (!p) {
+    $('dayTitle').textContent = 'Noch kein Plan für diesen Tag. Importiere deine Notizen oder füge unten eine Übung hinzu.';
+    $('dayList').innerHTML = '';
+    return;
+  }
+  $('dayTitle').textContent = p.name;
+  if (p.name === 'Pause' || !p.exercises.length) { $('dayList').innerHTML = '<span class="muted">Pausentag.</span>'; return; }
+  $('dayList').innerHTML = p.exercises.map((ex, i) => {
+    const { sets, date } = setsOf(ex);
+    const saved = entries.some(e => e.ex === ex && e.date === date);
+    const rows = sets.map((s, n) => `<div class="setrow"><span class="n">${n + 1}</span><input type="text" inputmode="decimal" value="${s.w || ''}" placeholder="0" data-ex="${esc(ex)}" data-n="${n}" data-f="w"><span class="kg">kg</span><span class="x">×</span><input type="number" inputmode="numeric" value="${s.r || ''}" placeholder="0" data-ex="${esc(ex)}" data-n="${n}" data-f="r"></div>`).join('');
+    return `<div class="ex"><div class="exhead"><b class="${saved ? 'done' : ''}">${saved ? '✓ ' : ''}${esc(ex)}</b><button class="del" data-rm="${i}">✕</button></div>${rows}<div class="setbtns"><button data-more="${esc(ex)}">+ Satz</button><button data-less="${esc(ex)}">− Satz</button><button class="ok" data-save="${esc(ex)}">Speichern</button></div></div>`;
+  }).join('');
+  // Zahlen tippen: direkt im Entwurf merken
+  $('dayList').querySelectorAll('.setrow input').forEach(inp => inp.oninput = () => {
+    const { key, sets } = setsOf(inp.dataset.ex);
+    const s = sets[parseInt(inp.dataset.n)];
+    if (inp.dataset.f === 'w') s.w = num(inp.value) || 0; else s.r = parseInt(inp.value) || 0;
+    persistDraft();
+  });
+  // Satz dazu: kopiert den letzten Satz, damit man nur ändern muss, was anders ist
+  $('dayList').querySelectorAll('[data-more]').forEach(b => b.onclick = () => {
+    const { sets } = setsOf(b.dataset.more);
+    const l = sets[sets.length - 1] || { w: 0, r: 0 };
+    sets.push({ w: l.w, r: l.r, id: null });
+    persistDraft(); renderLog();
+  });
+  // Satz weg: nimmt den letzten Satz weg, mindestens einer bleibt
+  $('dayList').querySelectorAll('[data-less]').forEach(b => b.onclick = () => {
+    const { sets } = setsOf(b.dataset.less);
+    if (sets.length > 1) sets.pop();
+    persistDraft(); renderLog();
+  });
+  $('dayList').querySelectorAll('[data-save]').forEach(b => b.onclick = () => saveEx(b.dataset.save));
+  // Kreuz entfernt die Übung nur aus dem Tagesplan, die Einträge bleiben erhalten
+  $('dayList').querySelectorAll('.del').forEach(el => el.onclick = () => { plan[selDay].exercises.splice(parseInt(el.dataset.rm), 1); persistPlan(); renderLog(); });
+}
+
+// Neue Übung zum gewählten Tag hinzufügen
+$('addEx').onclick = () => {
+  const ex = $('newEx').value.trim();
+  if (!ex) return;
+  if (!plan[selDay]) plan[selDay] = { name: 'Training', exercises: [] };
+  if (plan[selDay].name === 'Pause') plan[selDay].name = 'Training';
+  if (!plan[selDay].exercises.includes(ex)) plan[selDay].exercises.push(ex);
+  persistPlan();
+  $('newEx').value = '';
+  renderLog();
+};
+$('date').onchange = renderLog;
+
+function renderProgress() {
+  const exs = exercises();
+  const cur = $('pex').value;
+  $('pex').innerHTML = exs.map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const ex = $('pex').value;
+  const days = parseInt($('range').value);
+  const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  const data = entries.filter(e => e.ex === ex && e.date >= since).sort((a, b) => a.date.localeCompare(b.date));
+  drawChart(data);
+  if (!data.length) { $('pstats').innerHTML = '<span class="muted">Keine Daten in diesem Zeitraum.</span>'; return; }
+  const best = data.reduce((m, e) => e.weight > m.weight ? e : m);
+  const first = e1rm(data[0]), lastv = e1rm(data[data.length - 1]);
+  const diff = (lastv - first).toFixed(1);
+  $('pstats').innerHTML = `Bestes Gewicht: <b>${best.weight} kg</b> × ${best.reps}<br>Einträge: <b>${data.length}</b><br>Veränderung (geschätztes Maximum): <b>${diff >= 0 ? '+' : ''}${diff} kg</b>`;
+}
+
+function drawChart(data) {
+  const c = $('chart'), g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  if (data.length < 1) return;
+  const pad = 40, W = c.width - pad * 2, H = c.height - pad * 2;
+  const vals = data.map(e => e.weight);
+  const min = Math.min(...vals) - 2, max = Math.max(...vals) + 2;
+  const x = i => pad + (data.length === 1 ? W / 2 : i * W / (data.length - 1));
+  const y = v => pad + H - (v - min) / (max - min) * H;
+  g.strokeStyle = '#333'; g.fillStyle = '#888'; g.font = '16px sans-serif';
+  for (let i = 0; i <= 4; i++) {
+    const v = min + (max - min) * i / 4, yy = y(v);
+    g.beginPath(); g.moveTo(pad, yy); g.lineTo(c.width - pad, yy); g.stroke();
+    g.fillText(v.toFixed(0), 4, yy + 5);
+  }
+  g.strokeStyle = '#3b82f6'; g.lineWidth = 3; g.beginPath();
+  data.forEach((e, i) => i ? g.lineTo(x(i), y(e.weight)) : g.moveTo(x(i), y(e.weight)));
+  g.stroke();
+  g.fillStyle = '#3b82f6';
+  data.forEach((e, i) => { g.beginPath(); g.arc(x(i), y(e.weight), 5, 0, 7); g.fill(); });
+}
+
+function renderYear() {
+  const years = [...new Set(entries.map(e => e.date.slice(0, 4)))].sort().reverse();
+  if (!years.length) years.push(String(new Date().getFullYear()));
+  const cur = $('yearSel').value;
+  $('yearSel').innerHTML = years.map(y => `<option ${y === cur ? 'selected' : ''}>${y}</option>`).join('');
+  const y = $('yearSel').value;
+  const ye = entries.filter(e => e.date.startsWith(y));
+  if (!ye.length) { $('yearOut').innerHTML = '<div class="card muted">Keine Daten für dieses Jahr.</div>'; return; }
+  const days = new Set(ye.map(e => e.date)).size;
+  const volume = ye.reduce((s, e) => s + e.weight * e.reps, 0);
+  const totalReps = ye.reduce((s, e) => s + e.reps, 0);
+  const count = {};
+  ye.forEach(e => count[e.ex] = (count[e.ex] || 0) + 1);
+  const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
+  const months = {};
+  ye.forEach(e => { const m = e.date.slice(5, 7); months[m] = (months[m] || new Set()).add(e.date); });
+  const bestMonth = Object.entries(months).sort((a, b) => b[1].size - a[1].size)[0];
+  const names = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  let bestGain = null;
+  exercises().forEach(ex => {
+    const d = ye.filter(e => e.ex === ex).sort((a, b) => a.date.localeCompare(b.date));
+    if (d.length < 2) return;
+    const gain = e1rm(d[d.length - 1]) - e1rm(d[0]);
+    if (!bestGain || gain > bestGain.gain) bestGain = { ex, gain };
+  });
+  const heaviest = ye.reduce((m, e) => e.weight > m.weight ? e : m);
+  $('yearOut').innerHTML = `
+    <div class="card"><div class="muted">Trainingstage</div><div class="big">${days}</div></div>
+    <div class="card"><div class="muted">Bewegtes Gesamtgewicht</div><div class="big">${Math.round(volume / 1000)} Tonnen</div><div class="muted">${totalReps} Wiederholungen</div></div>
+    <div class="card"><div class="muted">Lieblingsübung</div><div class="big">${esc(top[0])}</div><div class="muted">${top[1]} Einträge</div></div>
+    <div class="card"><div class="muted">Stärkster Monat</div><div class="big">${names[parseInt(bestMonth[0]) - 1]}</div><div class="muted">${bestMonth[1].size} Trainingstage</div></div>
+    <div class="card"><div class="muted">Schwerster Satz</div><div class="big">${heaviest.weight} kg</div><div class="muted">${esc(heaviest.ex)}, ${heaviest.reps} Wiederholungen</div></div>
+    ${bestGain ? `<div class="card"><div class="muted">Größter Fortschritt</div><div class="big">${esc(bestGain.ex)}</div><div class="muted">${bestGain.gain >= 0 ? '+' : ''}${bestGain.gain.toFixed(1)} kg geschätztes Maximum</div></div>` : ''}`;
+}
+
+$('pex').onchange = $('range').onchange = renderProgress;
+
+function render() { renderDays(); renderLog(); renderProgress(); renderPlan(); }
+render();
+</script>
+</body>
+</html><title>Gym Tracker</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, system-ui, sans-serif; background: #111; color: #eee; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
