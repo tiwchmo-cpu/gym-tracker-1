@@ -272,23 +272,22 @@ $('preview').onclick = () => {
   renderPreview();
 };
 
-function oldPreviewUnused() {
-  const items = [];
-  const sets = items.reduce((s, p) => s + p.reps.length, 0);
-  const dayLines = Object.keys(pending.days).sort().map(d => `<div class="entry"><b>${DAYS[d]}</b><span>${esc(pending.days[d].name)}, ${pending.days[d].exercises.length} Übungen</span></div>`).join('');
-  $('importOut').innerHTML = `<div class="card">${dayLines}</div><div class="card">` + items.map(p =>
-    `<div class="entry"><b>${esc(p.ex)}</b><span>${p.weight} kg: ${p.reps.join(' / ')}</span></div>`
-  ).join('') + `</div><div class="muted">${items.length} Übungen, ${sets} Sätze erkannt.</div><button class="primary" id="doImport">Alles speichern</button>`;
-  $('doImport').onclick = () => {
-    const d = $('importDate').value || today();
-    items.forEach(p => p.reps.forEach(r => entries.push({ id: Date.now() + Math.random(), ex: p.ex, weight: p.weight, reps: r, date: d })));
-    Object.keys(pending.days).forEach(k => { plan[k] = pending.days[k]; });
-    persist(); persistPlan();
-    $('importText').value = '';
-    $('importOut').innerHTML = '<div class="card">Gespeichert. Deine Wochentage findest du im Reiter Training.</div>';
-    render();
-  };
-};
+// Gespeicherter Plan: bleibt im Reiter Import sichtbar und änderbar
+function renderPlan() {
+  const keys = Object.keys(plan).sort();
+  if (!keys.length) { $('planOut').innerHTML = '<div class="card muted">Noch kein Plan gespeichert.</div>'; return; }
+  $('planOut').innerHTML = keys.map(d => {
+    const p = plan[d];
+    const rows = p.exercises.map((ex, i) => `<div class="entry"><input data-pl="ex" data-d="${d}" data-i="${i}" value="${esc(ex)}"><button class="del" data-pl="rm" data-d="${d}" data-i="${i}">✕</button></div>`).join('');
+    return `<div class="card"><div class="entry"><b>${DAYS[d]}</b><input data-pl="day" data-d="${d}" value="${esc(p.name)}"></div>${rows}</div>`;
+  }).join('');
+  $('planOut').querySelectorAll('[data-pl]').forEach(el => {
+    const d = el.dataset.d, i = parseInt(el.dataset.i), f = el.dataset.pl;
+    if (f === 'day') el.onchange = () => { plan[d].name = el.value.trim() || plan[d].name; persistPlan(); renderDays(); renderLog(); };
+    if (f === 'ex') el.onchange = () => { const v = el.value.trim(); if (v) plan[d].exercises[i] = v; persistPlan(); renderLog(); };
+    if (f === 'rm') el.onclick = () => { plan[d].exercises.splice(i, 1); persistPlan(); renderPlan(); renderLog(); };
+  });
+}
 
 function exercises() { return [...new Set(entries.map(e => e.ex))].sort(); }
 
