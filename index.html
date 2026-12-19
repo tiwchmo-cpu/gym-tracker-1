@@ -57,7 +57,7 @@
 </style>
 </head>
 <body>
-<header>Gym Tracker <span style="font-size:13px;color:#888;font-weight:400">Version 7</span></header>
+<header>Gym Tracker <span style="font-size:13px;color:#888;font-weight:400">Version 8</span></header>
 <nav>
   <button data-tab="log" class="active">Training</button>
   <button data-tab="import">Import</button>
@@ -67,6 +67,7 @@
 <section id="log" class="active">
   <div class="days" id="days"></div>
   <div id="dayTitle" class="muted"></div>
+  <button class="primary" id="moveDay" style="background:#2a2a2a">Tag verschieben</button>
   <div id="prMsg"></div>
   <div id="dayList" class="card"></div>
   <div class="muted">Neue Übung zu diesem Tag</div>
@@ -381,6 +382,20 @@ $('addEx').onclick = () => {
   renderLog();
 };
 $('date').onchange = renderLog;
+
+// Tag verschieben: fragt nach dem Zieltag und tauscht die beiden Tage im Plan
+$('moveDay').onclick = () => {
+  const ziel = prompt('Auf welchen Tag verschieben? Mo, Di, Mi, Do, Fr, Sa oder So');
+  if (!ziel) return;
+  const to = DAYS.findIndex(d => d.toLowerCase() === ziel.trim().toLowerCase().slice(0, 2));
+  if (to < 0 || to === selDay) { alert('Den Tag kenne ich nicht.'); return; }
+  const a = plan[selDay], b = plan[to];
+  if (a) plan[to] = a; else delete plan[to];
+  if (b) plan[selDay] = b; else delete plan[selDay];
+  persistPlan();
+  selDay = to;
+  render();
+};
 
 function renderProgress() {
   const exs = exercises();
