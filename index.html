@@ -40,6 +40,9 @@
   .setrow input { margin: 0; text-align: center; padding: 10px 4px; }
   .setrow .x { color: #888; flex: none; }
   .setrow .kg { flex: none; color: #888; font-size: 13px; width: 20px; }
+  .setrow .wu { flex: none; width: 34px; height: 34px; padding: 0; border: 1px solid #444; border-radius: 8px; background: none; color: #888; font-size: 13px; }
+  .setrow .wu.on { background: #444; color: #fff; }
+  .setrow.warm input { opacity: .5; }
   .setbtns { display: flex; gap: 8px; margin-top: 10px; }
   .setbtns button { flex: 1; padding: 11px; border: 0; border-radius: 10px; background: #2a2a2a; color: #eee; font-size: 15px; }
   .setbtns button.ok { background: #3b82f6; color: #fff; font-weight: 600; }
@@ -57,7 +60,7 @@
 </style>
 </head>
 <body>
-<header>Gym Tracker <span style="font-size:13px;color:#888;font-weight:400">Version 10</span></header>
+<header>Gym Tracker <span style="font-size:13px;color:#888;font-weight:400">Version 12</span></header>
 <nav>
   <button data-tab="log" class="active">Training</button>
   <button data-tab="import">Import</button>
@@ -65,7 +68,11 @@
 </nav>
 
 <section id="log" class="active">
+  <select id="planSel"></select>
   <div class="days" id="days"></div>
+  <div id="comeback"></div>
+  <div class="setbtns" style="margin:0 0 6px"><select id="restSel" style="margin:0"><option value="60">1:00</option><option value="90">1:30</option><option value="120">2:00</option><option value="180">3:00</option><option value="240">4:00</option></select><button id="restGo">Pause starten</button><button id="restStop">Stopp</button></div>
+  <label class="muted" style="display:block;margin-bottom:8px"><input type="checkbox" id="restAuto" style="width:auto;margin:0 8px 0 0;vertical-align:middle">Nach dem Speichern automatisch starten</label>
   <div id="timerBar" class="pr" style="display:none;background:#1e293b;color:#93c5fd"></div>
   <div id="dayTitle" class="muted"></div>
   <button class="primary" id="moveDay" style="background:#2a2a2a">Tag verschieben</button>
@@ -86,6 +93,11 @@
   <input id="importDate" type="date">
   <button class="primary" id="preview">Prüfen</button>
   <div id="importOut"></div>
+  <h3>Neuer Plan</h3>
+  <select id="tplSel"></select>
+  <input id="planName" placeholder="Name (optional)">
+  <button class="primary" id="addPlan">Plan anlegen und wechseln</button>
+  <button class="primary" id="delPlan" style="background:#2a2a2a">Aktuellen Plan löschen</button>
   <h3>Dein Plan</h3>
   <div id="planOut"></div>
   <h3>Datensicherung</h3>
@@ -95,6 +107,7 @@
 </section>
 
 <section id="progress">
+  <div id="wstats" class="card"></div>
   <select id="pex"></select>
   <select id="range">
     <option value="7">1 Woche</option>
@@ -119,8 +132,11 @@ const KEY = 'gymEntries';
 const PLAN = 'gymPlan';
 const DRAFT = 'gymDraft';
 let entries = JSON.parse(localStorage.getItem(KEY) || '[]');
-// plan: { "0": { name: "Upper A", exercises: ["Preacher Curls", ...] }, ... } mit 0 = Montag bis 6 = Sonntag
+// plan: der aktive Plan, { "0": { name: "Upper A", exercises: [...] }, ... } mit 0 = Montag bis 6 = Sonntag
 let plan = JSON.parse(localStorage.getItem(PLAN) || '{}');
+// plans: alle Pläne nach Name, active ist der gewählte
+let plans = JSON.parse(localStorage.getItem('gymPlans') || 'null') || { active: 'Mein Plan', list: {} };
+if (plans.list[plans.active]) plan = plans.list[plans.active]; else plans.list[plans.active] = plan;
 // draft: Entwürfe der Sätze von heute, bis man auf Speichern tippt
 let draft = JSON.parse(localStorage.getItem(DRAFT) || '{}');
 // open: Übungen, die der Nutzer nach dem Speichern wieder aufgeklappt hat
@@ -128,7 +144,7 @@ let open = {};
 const $ = id => document.getElementById(id);
 const today = () => new Date().toISOString().slice(0, 10);
 const persist = () => localStorage.setItem(KEY, JSON.stringify(entries));
-const persistPlan = () => localStorage.setItem(PLAN, JSON.stringify(plan));
+const persistPlan = () => { plans.list[plans.active] = plan; localStorage.setItem(PLAN, JSON.stringify(plan)); localStorage.setItem('gymPlans', JSON.stringify(plans)); };
 const persistDraft = () => localStorage.setItem(DRAFT, JSON.stringify(draft));
 const num = s => parseFloat(String(s).replace(',', '.'));
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -146,6 +162,58 @@ document.querySelectorAll('nav button[data-tab]').forEach(b => b.onclick = () =>
 
 $('date').value = today();
 $('importDate').value = today();
+
+// ---------- Plan-Vorlagen und Planwechsel (ganze Wochen) ----------
+const T = (...d) => Object.fromEntries(d.map((x, i) => [i, x[0] === 'Pause' ? { name: 'Pause', exercises: [] } : { name: x[0], exercises: x.slice(1) }]));
+const PUSH = ['Push', 'Bankdrücken', 'Schulterdrücken', 'Schrägbankdrücken', 'Trizepsdrücken'];
+const PULL = ['Pull', 'Klimmzüge', 'Rudern', 'Latzug', 'Bizepscurls'];
+const LEGS = ['Legs', 'Kniebeugen', 'Beinpresse', 'Beinbeuger', 'Wadenheben'];
+const TEMPLATES = {
+  'Bro-Split': T(['Brust', 'Bankdrücken', 'Schrägbankdrücken', 'Fliegende', 'Dips'], ['Rücken', 'Klimmzüge', 'Rudern', 'Latzug', 'Kreuzheben'], ['Schultern', 'Schulterdrücken', 'Seitheben', 'Reverse Flys'], ['Arme', 'Bizepscurls', 'Hammercurls', 'Trizepsdrücken', 'Skullcrusher'], ['Beine', 'Kniebeugen', 'Beinpresse', 'Beinbeuger', 'Wadenheben'], ['Pause'], ['Pause']),
+  'Push/Pull/Legs': T(PUSH, PULL, LEGS, ['Pause'], PUSH, PULL, LEGS),
+  'Upper/Lower': T(['Upper A', 'Bankdrücken', 'Rudern', 'Schulterdrücken', 'Latzug', 'Bizepscurls', 'Trizepsdrücken'], ['Lower A', 'Kniebeugen', 'Rumänisches Kreuzheben', 'Beinpresse', 'Wadenheben'], ['Pause'], ['Upper B', 'Schrägbankdrücken', 'Klimmzüge', 'Seitheben', 'Rudern', 'Hammercurls', 'Skullcrusher'], ['Lower B', 'Beinpresse', 'Beinbeuger', 'Ausfallschritte', 'Wadenheben'], ['Pause'], ['Pause'])
+};
+
+function switchPlan(name) {
+  plans.list[plans.active] = plan;
+  plans.active = name;
+  plan = plans.list[name] || {};
+  persistPlan();
+  render();
+}
+function renderPlans() {
+  $('planSel').innerHTML = Object.keys(plans.list).map(n => `<option ${n === plans.active ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  if (!$('tplSel').options.length) $('tplSel').innerHTML = ['Leerer Split', ...Object.keys(TEMPLATES)].map(n => `<option>${esc(n)}</option>`).join('');
+}
+$('planSel').onchange = () => switchPlan($('planSel').value);
+$('addPlan').onclick = () => {
+  const t = $('tplSel').value, base = $('planName').value.trim() || t;
+  let name = base, i = 2;
+  while (plans.list[name]) name = base + ' ' + i++;
+  plans.list[plans.active] = plan;
+  plans.list[name] = JSON.parse(JSON.stringify(TEMPLATES[t] || {}));
+  $('planName').value = '';
+  switchPlan(name);
+};
+$('delPlan').onclick = () => {
+  const names = Object.keys(plans.list);
+  if (names.length < 2) { alert('Der letzte Plan kann nicht gelöscht werden.'); return; }
+  if (!confirm('Plan "' + plans.active + '" löschen? Deine Einträge bleiben erhalten.')) return;
+  delete plans.list[plans.active];
+  plans.active = Object.keys(plans.list)[0];
+  plan = plans.list[plans.active];
+  persistPlan();
+  render();
+};
+
+// ---------- Pausenuhr: Dauer wählbar, manuell oder automatisch ----------
+const rest = JSON.parse(localStorage.getItem('gymRest') || '{"sec":90,"auto":true}');
+$('restSel').value = rest.sec;
+$('restAuto').checked = rest.auto;
+const saveRest = () => { rest.sec = parseInt($('restSel').value); rest.auto = $('restAuto').checked; localStorage.setItem('gymRest', JSON.stringify(rest)); };
+$('restSel').onchange = $('restAuto').onchange = saveRest;
+$('restGo').onclick = () => startTimer(rest.sec);
+$('restStop').onclick = () => { clearInterval(timerId); $('timerBar').style.display = 'none'; };
 
 // ---------- Hilfen ----------
 // Alle Sätze vom letzten Trainingstag einer Übung, in Speicherreihenfolge
@@ -202,7 +270,7 @@ function saveEx(ex) {
       $('prMsg').innerHTML += `<div class="pr" style="background:#422006;color:#fdba74">${esc(ex)}: drei Mal gleich, Zeit das Gewicht zu erhöhen</div>`;
     }
   }
-  startTimer(90);
+  if (rest.auto) startTimer(rest.sec);
   render();
 }
 
@@ -341,6 +409,25 @@ function setNote(ex, v) {
 
 function exercises() { return [...new Set(entries.map(e => e.ex))].sort(); }
 
+// ---------- Comeback: nach 4 Wochen Pause leichter einsteigen ----------
+function renderComeback() {
+  const el = $('comeback'), date = $('date').value || today();
+  const last = entries.reduce((m, e) => e.date > m ? e.date : m, '');
+  const gap = last ? Math.floor((new Date(date) - new Date(last)) / 864e5) : 0;
+  const exs = (plan[selDay] && plan[selDay].exercises) || [];
+  if (gap < 28 || date !== today() || !exs.length) { el.innerHTML = ''; return; }
+  const f = gap >= 56 ? 0.8 : 0.9;
+  el.innerHTML = `<div class="pr" style="background:#1e293b;color:#93c5fd">Willkommen zurück! ${gap} Tage Pause. Starte heute mit etwa ${Math.round(f * 100)} % deiner letzten Gewichte.<button class="primary" id="cbBtn">Gewichte anpassen</button></div>`;
+  $('cbBtn').onclick = () => {
+    exs.forEach(ex => {
+      if (entries.some(e => e.ex === ex && e.date === date)) return;
+      const prev = lastSetsOf(ex, date), { sets } = setsOf(ex);
+      sets.forEach((s, i) => { if (prev[i]) s.w = Math.round(prev[i].weight * f / 2.5) * 2.5; });
+    });
+    persistDraft(); renderLog();
+  };
+}
+
 // ---------- Training: Wochentage und Übungen mit Satz-Zeilen ----------
 function renderDays() {
   const t = (new Date().getDay() + 6) % 7;
@@ -349,6 +436,7 @@ function renderDays() {
 }
 
 function renderLog() {
+  renderComeback();
   const p = plan[selDay];
   if (!p) {
     $('dayTitle').textContent = 'Noch kein Plan für diesen Tag. Importiere deine Notizen oder füge unten eine Übung hinzu.';
@@ -365,7 +453,7 @@ function renderLog() {
       const n = entries.filter(e => e.ex === ex && e.date === date).length;
       return `<div class="ex closed" data-open="${esc(ex)}"><span>✓ ${esc(ex)}</span><span class="muted">${n} Sätze</span></div>`;
     }
-    const rows = sets.map((s, n) => `<div class="setrow"><span class="n">${n + 1}</span><input type="text" inputmode="decimal" value="${s.w || ''}" placeholder="0" data-ex="${esc(ex)}" data-n="${n}" data-f="w"><span class="kg">kg</span><span class="x">×</span><input type="number" inputmode="numeric" value="${s.r || ''}" placeholder="0" data-ex="${esc(ex)}" data-n="${n}" data-f="r"></div>`).join('');
+    const rows = sets.map((s, n) => `<div class="setrow${s.wu ? ' warm' : ''}"><button class="wu${s.wu ? ' on' : ''}" data-wu="${n}" data-ex="${esc(ex)}">W</button><span class="n">${n + 1}</span><input type="text" inputmode="decimal" value="${s.w || ''}" placeholder="0" data-ex="${esc(ex)}" data-n="${n}" data-f="w"><span class="kg">kg</span><span class="x">×</span><input type="number" inputmode="numeric" value="${s.r || ''}" placeholder="0" data-ex="${esc(ex)}" data-n="${n}" data-f="r"></div>`).join('');
     return `<div class="ex"><div class="exhead"><b>${esc(ex)}</b><button class="del" data-rm="${i}">✕</button></div>${rows}<input class="exnote" data-note="${esc(ex)}" value="${esc(getNote(ex))}" placeholder="Notiz zur Übung" style="margin-top:10px"><div class="setbtns"><button data-more="${esc(ex)}">+ Satz</button><button data-less="${esc(ex)}">− Satz</button><button class="ok" data-save="${esc(ex)}">Speichern</button></div></div>`;
   }).join('');
   // Notiz pro Übung: wird sofort gespeichert
@@ -416,7 +504,7 @@ $('date').onchange = renderLog;
 
 // Datensicherung: alles als Textdatei laden, oder aus eingefügtem Text wiederherstellen
 $('exportBtn').onclick = () => {
-  const data = JSON.stringify({ entries, plan, weights: JSON.parse(localStorage.getItem('gymWeights') || '[]'), notes: JSON.parse(localStorage.getItem('gymNotes') || '{}') });
+  const data = JSON.stringify({ entries, plan, plans, weights: JSON.parse(localStorage.getItem('gymWeights') || '[]'), notes: JSON.parse(localStorage.getItem('gymNotes') || '{}') });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
   a.download = 'gym-sicherung-' + today() + '.json';
@@ -428,6 +516,8 @@ $('restoreBtn').onclick = () => {
     if (!Array.isArray(d.entries)) throw 0;
     if (!confirm('Alle jetzigen Daten werden ersetzt. Weiter?')) return;
     entries = d.entries; plan = d.plan || {};
+    plans = d.plans || { active: 'Mein Plan', list: {} };
+    if (plans.list[plans.active]) plan = plans.list[plans.active]; else plans.list[plans.active] = plan;
     localStorage.setItem('gymWeights', JSON.stringify(d.weights || []));
     localStorage.setItem('gymNotes', JSON.stringify(d.notes || {}));
     persist(); persistPlan(); render();
@@ -435,7 +525,7 @@ $('restoreBtn').onclick = () => {
   } catch (e) { alert('Das ist keine gültige Sicherung.'); }
 };
 
-// Pausenuhr: 90 Sekunden, piept am Ende
+// Pausenuhr: piept am Ende
 let timerEnd = 0, timerId = null;
 function startTimer(sec) {
   timerEnd = Date.now() + sec * 1000;
@@ -477,17 +567,22 @@ function moveTo(to) {
   $('moveRow').style.display = 'none';
   render();
 }
-function oldMoveUnused() {
-  const ziel = '';
-  const to = DAYS.findIndex(d => d.toLowerCase() === ziel.trim().toLowerCase().slice(0, 2));
-  if (to < 0 || to === selDay) { alert('Den Tag kenne ich nicht.'); return; }
-  const a = plan[selDay], b = plan[to];
-  if (a) plan[to] = a; else delete plan[to];
-  if (b) plan[selDay] = b; else delete plan[selDay];
-  persistPlan();
-  selDay = to;
-  render();
-};
+
+// ---------- Wochen- und Monatsstatistik ----------
+function renderWeek() {
+  const m0 = Date.now() - ((new Date().getDay() + 6) % 7) * 864e5;
+  const thisMon = new Date(m0).toISOString().slice(0, 10), lastMon = new Date(m0 - 7 * 864e5).toISOString().slice(0, 10);
+  const d30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const calc = (a, b) => {
+    const l = entries.filter(e => e.date >= a && e.date < b);
+    return { days: new Set(l.map(e => e.date)).size, sets: l.length, vol: Math.round(l.reduce((s, e) => s + e.weight * e.reps, 0)) };
+  };
+  const cur = calc(thisMon, '9999'), prev = calc(lastMon, thisMon), mon = calc(d30, '9999');
+  const planned = Object.values(plan).filter(p => p.name !== 'Pause' && p.exercises.length).length;
+  const f = n => n.toLocaleString('de-DE');
+  const dv = cur.vol - prev.vol;
+  $('wstats').innerHTML = `<b>Diese Woche</b><br>Trainingstage: <b>${cur.days}</b>${planned ? ' von ' + planned + ' geplant' : ''}<br>Sätze: <b>${cur.sets}</b><br>Volumen: <b>${f(cur.vol)} kg</b><br><span class="muted">Letzte Woche: ${prev.days} Tage, ${prev.sets} Sätze, ${f(prev.vol)} kg (${dv >= 0 ? '+' : ''}${f(dv)} kg)<br>Letzte 30 Tage: ${mon.days} Tage, ${mon.sets} Sätze, ${f(mon.vol)} kg</span>`;
+}
 
 function renderProgress() {
   const exs = exercises();
@@ -502,7 +597,7 @@ function renderProgress() {
   const best = data.reduce((m, e) => e.weight > m.weight ? e : m);
   const first = e1rm(data[0]), lastv = e1rm(data[data.length - 1]);
   const diff = (lastv - first).toFixed(1);
-  $('pstats').innerHTML = `Bestes Gewicht: <b>${best.weight} kg</b> × ${best.reps}<br>Einträge: <b>${data.length}</b><br>Veränderung (geschätztes Maximum): <b>${diff >= 0 ? '+' : ''}${diff} kg</b>`;
+  $('pstats').innerHTML = `Bestes Gewicht: <b>${best.weight} kg</b> × ${best.reps}<br>Einträge: <b>${data.length}</b><br>Volumen: <b>${Math.round(data.reduce((s, e) => s + e.weight * e.reps, 0)).toLocaleString('de-DE')} kg</b><br>Veränderung (geschätztes Maximum): <b>${diff >= 0 ? '+' : ''}${diff} kg</b>`;
 }
 
 function drawChart(data) {
@@ -562,7 +657,7 @@ $('bwSave').onclick = () => {
   renderBw();
 };
 
-function render() { renderDays(); renderLog(); renderProgress(); renderPlan(); renderBw(); }
+function render() { renderPlans(); renderDays(); renderLog(); renderProgress(); renderWeek(); renderPlan(); renderBw(); }
 render();
 </script>
 </body>
