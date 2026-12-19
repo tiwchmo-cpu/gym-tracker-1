@@ -50,7 +50,7 @@
 </style>
 </head>
 <body>
-<header>Gym Tracker <span style="font-size:13px;color:#888;font-weight:400">Version 4</span></header>
+<header>Gym Tracker <span style="font-size:13px;color:#888;font-weight:400">Version 5</span></header>
 <nav>
   <button data-tab="log" class="active">Training</button>
   <button data-tab="import">Import</button>
@@ -278,13 +278,24 @@ function renderPlan() {
   if (!keys.length) { $('planOut').innerHTML = '<div class="card muted">Noch kein Plan gespeichert.</div>'; return; }
   $('planOut').innerHTML = keys.map(d => {
     const p = plan[d];
-    const rows = p.exercises.map((ex, i) => `<div class="entry"><input data-pl="ex" data-d="${d}" data-i="${i}" value="${esc(ex)}"><button class="del" data-pl="rm" data-d="${d}" data-i="${i}">✕</button></div>`).join('');
+    const rows = p.exercises.map((ex, i) => `<div class="entry"><input data-pl="ex" data-d="${d}" data-i="${i}" value="${esc(ex)}"><input style="width:70px" data-pl="w" data-d="${d}" data-i="${i}" value="${(lastSetsOf(ex)[0] || {}).weight || ''}" placeholder="kg"><input style="width:100px" data-pl="r" data-d="${d}" data-i="${i}" value="${lastSetsOf(ex).map(s => s.reps).join('/')}" placeholder="8/8/8"><button class="del" data-pl="rm" data-d="${d}" data-i="${i}">✕</button></div>`).join('');
     return `<div class="card"><div class="entry"><b>${DAYS[d]}</b><input data-pl="day" data-d="${d}" value="${esc(p.name)}"></div>${rows}</div>`;
   }).join('');
   $('planOut').querySelectorAll('[data-pl]').forEach(el => {
     const d = el.dataset.d, i = parseInt(el.dataset.i), f = el.dataset.pl;
     if (f === 'day') el.onchange = () => { plan[d].name = el.value.trim() || plan[d].name; persistPlan(); renderDays(); renderLog(); };
     if (f === 'ex') el.onchange = () => { const v = el.value.trim(); if (v) plan[d].exercises[i] = v; persistPlan(); renderLog(); };
+    if (f === 'w' || f === 'r') el.onchange = () => {
+      const ex = plan[d].exercises[i];
+      const row = el.parentElement;
+      const w = num(row.querySelector('[data-pl="w"]').value) || 0;
+      const reps = row.querySelector('[data-pl="r"]').value.split('/').map(s => parseInt(s)).filter(n => !isNaN(n));
+      const date = today();
+      entries = entries.filter(e => !(e.ex === ex && e.date === date));
+      reps.forEach(rp => entries.push({ id: Date.now() + Math.random(), ex, weight: w, reps: rp, date }));
+      delete draft[date + '|' + ex];
+      persist(); persistDraft(); renderLog();
+    };
     if (f === 'rm') el.onclick = () => { plan[d].exercises.splice(i, 1); persistPlan(); renderPlan(); renderLog(); };
   });
 }
