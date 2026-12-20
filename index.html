@@ -166,17 +166,26 @@
   .tiles button span { display: flex; color: var(--acc); font-size: 0; }
   .tiles button svg { width: 30px; height: 30px; }
   #progress .sec { margin-top: 18px; }
+
+  /* Version 22: Stoppuhr, Training beenden, Zusammenfassung */
+  .sess { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #000; color: var(--acc); border-radius: 18px; padding: 12px 16px; margin: 0 0 12px; }
+  .sess .t { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .sess button { border: 0; border-radius: 20px; background: var(--acc); color: #000; padding: 10px 18px; font-size: 15px; font-weight: 700; }
+  .sum { border: 2px solid var(--acc); }
+  .sum .row { display: flex; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .sum .row:last-of-type { border: 0; }
 </style>
 </head>
 <body>
 <div id="app">
-<header><h1 id="ttl">Home</h1><span class="ver">Version 21</span><button id="themeBtn" class="del" style="color:#8e8e93;font-size:22px">◐</button></header>
+<header><h1 id="ttl">Home</h1><span class="ver">Version 22</span><button id="themeBtn" class="del" style="color:#8e8e93;font-size:22px">◐</button></header>
 
 <section id="home" class="active"><div id="homeView"></div></section>
 
 <section id="log">
   <select id="planSel"></select>
   <div class="days" id="days"></div>
+  <div id="sessBar"></div>
   <div id="comeback"></div>
   <details class="card tools"><summary>Pause, Kurz-Training und Ampel</summary>
   <div class="setbtns" style="margin:0 0 6px"><select id="restSel" style="margin:0"><option value="60">1:00</option><option value="90">1:30</option><option value="120">2:00</option><option value="180">3:00</option><option value="240">4:00</option></select><button id="restGo">Pause starten</button><button id="restStop">Stopp</button></div>
@@ -993,9 +1002,10 @@ function renderHome() {
   const totalDays = trained.size, lvl = totalDays < 12 ? ['Einsteiger', 1, totalDays / 12] : totalDays < 60 ? ['Fortgeschritten', 2, (totalDays - 12) / 48] : ['Erfahren', 3, 1];
   const nd = nut(), water = (nd.days[date] || {}).water || 0;
 
+  const sess = getSess();
   const hero = exs.length
-    ? `<h2>${esc(tp.name)}</h2><p>${done.length} von ${exs.length} Übungen erledigt · ca. ${minutes} Min</p><button id="hStart">${done.length === exs.length ? 'Nochmal ansehen' : done.length ? 'Weiter trainieren' : 'Workout starten'}</button>`
-    : `<h2>Ruhetag</h2><p>Heute steht kein Training im Plan.</p><button id="hStart">Trotzdem trainieren</button>`;
+    ? `<h2>${esc(tp.name)}</h2><p>${done.length} von ${exs.length} Übungen erledigt · ca. ${minutes} Min</p><button id="hStart">${sess ? 'Zum Training' : 'Workout starten'}</button>`
+    : `<h2>Ruhetag</h2><p>Heute steht kein Training im Plan.</p><button id="hStart">${sess ? 'Zum Training' : 'Trotzdem trainieren'}</button>`;
 
   const chipsM = ['Alle', ...new Set(exs.map(muscleOf))];
   if (!chipsM.includes(homeFilter)) homeFilter = 'Alle';
@@ -1020,7 +1030,7 @@ function renderHome() {
 
   $('homeView').innerHTML = `<div class="hello"><div class="avatar">${esc((name || '?')[0].toUpperCase())}</div><div><b>Hallo${name ? ', ' + esc(name) : ''}</b><div class="muted">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</div></div></div>`
     + (name ? '' : '<input id="hName" placeholder="Wie heißt du?">')
-    + `<div class="hero"><div class="art">🏋️</div>${hero}</div>${warn}`
+    + sessSummaryHtml() + `<div class="hero"><div class="art">🏋️</div>${hero}</div>${warn}`
     + `<div class="wk">${wk.map(w => `<button data-wd="${w.i}" class="${trained.has(w.iso) ? 'tr' : ''} ${w.i === ti ? 'now' : ''}"><span class="dot"></span><small>${DAYS[w.i]}</small><b>${w.n}</b></button>`).join('')}</div>`
     + `<div class="card ringrow" style="margin-top:14px">${ring(done.length, exs.length, done.length + '/' + exs.length, 'Übungen heute')}${ring(daysDone, goal, daysDone + '/' + goal, 'Wochenziel')}${ring(water, nd.goal.water, (water / 1000).toFixed(1).replace('.', ',') + ' l', 'Wasser')}</div>`
     + `<div class="grid2" style="margin-top:10px"><div class="card tile2"><span class="muted">Wochenserie</span><span class="v">${streak}</span><span class="muted">${streak === 1 ? 'Woche' : 'Wochen'} am Ziel</span></div><div class="card tile2"><span class="muted">Level ${lvl[1]}</span><b style="font-size:17px;margin-top:4px">${lvl[0]}</b><div class="bar" style="margin:8px 0 2px"><i style="width:${Math.round(lvl[2] * 100)}%"></i></div><span class="muted">${totalDays} Trainingstage</span></div></div>`
@@ -1033,7 +1043,9 @@ function renderHome() {
     + `<details class="card" ${ti === 6 ? 'open' : ''} style="margin-top:14px"><summary>Wochenrückblick</summary><div style="margin-top:8px">${daysDone} von ${goal} Trainingstagen · ${cw.sets} Sätze<br>Volumen: <b>${cw.vol.toLocaleString('de-DE')} kg</b> <span class="muted">(${dv >= 0 ? '+' : ''}${dv.toLocaleString('de-DE')} kg zur Vorwoche)</span><br>${recs.length} ${recs.length === 1 ? 'Rekord' : 'Rekorde'} · Wochenserie ${streak}</div></details>`;
 
   const hv = $('homeView');
-  if ($('hStart')) $('hStart').onclick = () => goTrain(next, ti);
+  if ($('hStart')) $('hStart').onclick = () => { startSession(); goTrain(next, ti); };
+  if ($('sessEndH')) { $('sessEndH').onclick = endSession; clearInterval(sessTick); sessTick = setInterval(() => { const t = $('sessTimeH'); if (t) t.textContent = fmtDur(sessSec(getSess())); }, 1000); }
+  if ($('sumClose')) $('sumClose').onclick = () => { localStorage.removeItem('gymSummary'); renderHome(); };
   if ($('hBackup')) $('hBackup').onclick = () => { $('exportBtn').click(); setTimeout(renderHome, 400); };
   if ($('hName')) $('hName').onchange = () => { localStorage.setItem('gymName', $('hName').value.trim()); renderHome(); };
   hv.querySelectorAll('[data-wd]').forEach(b => b.onclick = () => goTrain(undefined, parseInt(b.dataset.wd)));
@@ -1247,7 +1259,7 @@ $('date').onchange = renderLog;
 
 // Datensicherung: alles als Textdatei laden, oder aus eingefügtem Text wiederherstellen
 $('exportBtn').onclick = async () => {
-  const data = JSON.stringify({ entries, plan, plans, weights: JSON.parse(localStorage.getItem('gymWeights') || '[]'), notes: JSON.parse(localStorage.getItem('gymNotes') || '{}'), measure: JSON.parse(localStorage.getItem('gymMeasure') || '[]'), goal: localStorage.getItem('gymGoal'), name: localStorage.getItem('gymName'), muscle: JSON.parse(localStorage.getItem('gymMuscle') || '{}'), nutri: JSON.parse(localStorage.getItem('gymNutri') || 'null'), boss: JSON.parse(localStorage.getItem('gymBoss') || 'null'), links: JSON.parse(localStorage.getItem('gymLinks') || '{}'), plates: JSON.parse(localStorage.getItem('gymPlates') || 'null'), busy: JSON.parse(localStorage.getItem('gymBusy') || '[]'), gym: localStorage.getItem('gymGym'), ready: JSON.parse(localStorage.getItem('gymReady') || '{}'), rest: JSON.parse(localStorage.getItem('gymRest') || 'null'), theme: localStorage.getItem('gymTheme') });
+  const data = JSON.stringify({ entries, plan, plans, weights: JSON.parse(localStorage.getItem('gymWeights') || '[]'), notes: JSON.parse(localStorage.getItem('gymNotes') || '{}'), measure: JSON.parse(localStorage.getItem('gymMeasure') || '[]'), goal: localStorage.getItem('gymGoal'), name: localStorage.getItem('gymName'), muscle: JSON.parse(localStorage.getItem('gymMuscle') || '{}'), nutri: JSON.parse(localStorage.getItem('gymNutri') || 'null'), boss: JSON.parse(localStorage.getItem('gymBoss') || 'null'), links: JSON.parse(localStorage.getItem('gymLinks') || '{}'), plates: JSON.parse(localStorage.getItem('gymPlates') || 'null'), busy: JSON.parse(localStorage.getItem('gymBusy') || '[]'), gym: localStorage.getItem('gymGym'), ready: JSON.parse(localStorage.getItem('gymReady') || '{}'), rest: JSON.parse(localStorage.getItem('gymRest') || 'null'), theme: localStorage.getItem('gymTheme'), session: JSON.parse(localStorage.getItem('gymSession') || 'null') });
   const name = 'gym-sicherung-' + today() + '.json';
   const file = new File([data], name, { type: 'application/json' });
   try {
@@ -1432,7 +1444,53 @@ $('bwSave').onclick = () => {
   renderBw();
 };
 
-function render() { renderExList(); renderHome(); renderBars(); renderPlans(); renderLight(); renderDays(); renderLog(); renderProgress(); renderWeek(); renderPlan(); renderBw(); renderMs(); renderExtra(); }
+// ---------- Version 22: Stoppuhr, Training beenden, Zusammenfassung ----------
+let sessTick = null;
+const getSess = () => JSON.parse(localStorage.getItem('gymSession') || 'null');
+const getSum = () => JSON.parse(localStorage.getItem('gymSummary') || 'null');
+const fmtDur = sec => { const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), q = sec % 60; return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(q).padStart(2, '0'); };
+const sessSec = s => Math.max(0, Math.floor((Date.now() - s.start) / 1000));
+function startSession() {
+  if (getSess()) return;
+  localStorage.setItem('gymSession', JSON.stringify({ start: Date.now(), date: today() }));
+  localStorage.removeItem('gymSummary');
+  renderSessBar();
+}
+function endSession() {
+  const s = getSess();
+  if (!s) return;
+  const p = plan[(new Date().getDay() + 6) % 7];
+  const left = p && p.name !== 'Pause' ? p.exercises.filter(ex => !entries.some(e => e.ex === ex && e.date === s.date)).length : 0;
+  if (left && !confirm(left + (left > 1 ? ' Übungen sind' : ' Übung ist') + ' noch nicht gespeichert. Trotzdem beenden?')) return;
+  const day = entries.filter(e => e.date === s.date && e.t !== 'W'), exs = [...new Set(day.map(e => e.ex))], prs = [];
+  exs.forEach(ex => {
+    const prev = entries.filter(e => e.ex === ex && e.date < s.date && e.t !== 'W').reduce((m, e) => Math.max(m, e1rm(e)), 0);
+    const top = day.filter(e => e.ex === ex).reduce((b, e) => e1rm(e) > e1rm(b) ? e : b);
+    if (prev > 0 && e1rm(top) > prev + 0.01) prs.push(ex + ': ' + fmt(top.weight) + ' kg × ' + top.reps);
+  });
+  localStorage.setItem('gymSummary', JSON.stringify({ date: s.date, sec: sessSec(s), exs: exs.length, sets: day.length, vol: Math.round(day.reduce((a, e) => a + e.weight * e.reps, 0)), prs }));
+  localStorage.removeItem('gymSession');
+  renderSessBar();
+  document.querySelector('nav [data-tab="home"]').click();
+}
+function renderSessBar() {
+  clearInterval(sessTick);
+  const s = getSess(), el = $('sessBar');
+  if (!el) return;
+  el.innerHTML = s ? `<div class="sess"><div><div class="muted">Training läuft</div><div class="t" id="sessTime">${fmtDur(sessSec(s))}</div></div><button id="sessEnd">Beenden</button></div>` : '';
+  if (s) {
+    sessTick = setInterval(() => { const t = $('sessTime'); if (t) t.textContent = fmtDur(sessSec(s)); }, 1000);
+    $('sessEnd').onclick = endSession;
+  }
+}
+function sessSummaryHtml() {
+  const s = getSess(), m = getSum();
+  if (s) return `<div class="sess"><div><div class="muted">Training läuft</div><div class="t" id="sessTimeH">${fmtDur(sessSec(s))}</div></div><button id="sessEndH">Beenden</button></div>`;
+  if (!m) return '';
+  return `<div class="card sum"><b>Training beendet</b> <span class="muted">${m.date}</span><div style="margin-top:6px"><div class="row"><span>Dauer</span><b>${fmtDur(m.sec)}</b></div><div class="row"><span>Übungen</span><b>${m.exs}</b></div><div class="row"><span>Sätze (ohne Aufwärmen)</span><b>${m.sets}</b></div><div class="row"><span>Volumen</span><b>${m.vol.toLocaleString('de-DE')} kg</b></div></div>${m.prs.length ? `<div class="pr">Neue Rekorde<br>${m.prs.map(esc).join('<br>')}</div>` : '<div class="muted">Keine neuen Rekorde in diesem Training.</div>'}<button class="primary" id="sumClose" style="background:#2a2a2a;color:#fff">Schließen</button></div>`;
+}
+
+function render() { renderExList(); renderSessBar(); renderHome(); renderBars(); renderPlans(); renderLight(); renderDays(); renderLog(); renderProgress(); renderWeek(); renderPlan(); renderBw(); renderMs(); renderExtra(); }
 render();
 </script>
 </body>
