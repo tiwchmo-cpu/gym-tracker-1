@@ -178,7 +178,7 @@
 </head>
 <body>
 <div id="app">
-<header><h1 id="ttl">Home</h1><span class="ver">Version 22</span><button id="themeBtn" class="del" style="color:#8e8e93;font-size:22px">◐</button></header>
+<header><h1 id="ttl">Home</h1><span class="ver">Version 23</span><button id="themeBtn" class="del" style="color:#8e8e93;font-size:22px">◐</button></header>
 
 <section id="home" class="active"><div id="homeView"></div></section>
 
@@ -231,6 +231,7 @@
 <section id="progress">
   <div id="barCard" class="card"></div>
   <div id="wstats"></div>
+  <div id="progOv"></div>
   <div class="card"><span class="muted">Wochenziel (Trainingstage)</span><select id="goalSel"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></div>
   <div class="sec"><b>Fortschritt pro Übung</b></div>
   <select id="pex"></select>
@@ -1259,7 +1260,7 @@ $('date').onchange = renderLog;
 
 // Datensicherung: alles als Textdatei laden, oder aus eingefügtem Text wiederherstellen
 $('exportBtn').onclick = async () => {
-  const data = JSON.stringify({ entries, plan, plans, weights: JSON.parse(localStorage.getItem('gymWeights') || '[]'), notes: JSON.parse(localStorage.getItem('gymNotes') || '{}'), measure: JSON.parse(localStorage.getItem('gymMeasure') || '[]'), goal: localStorage.getItem('gymGoal'), name: localStorage.getItem('gymName'), muscle: JSON.parse(localStorage.getItem('gymMuscle') || '{}'), nutri: JSON.parse(localStorage.getItem('gymNutri') || 'null'), boss: JSON.parse(localStorage.getItem('gymBoss') || 'null'), links: JSON.parse(localStorage.getItem('gymLinks') || '{}'), plates: JSON.parse(localStorage.getItem('gymPlates') || 'null'), busy: JSON.parse(localStorage.getItem('gymBusy') || '[]'), gym: localStorage.getItem('gymGym'), ready: JSON.parse(localStorage.getItem('gymReady') || '{}'), rest: JSON.parse(localStorage.getItem('gymRest') || 'null'), theme: localStorage.getItem('gymTheme'), session: JSON.parse(localStorage.getItem('gymSession') || 'null') });
+  const data = JSON.stringify({ entries, plan, plans, weights: JSON.parse(localStorage.getItem('gymWeights') || '[]'), notes: JSON.parse(localStorage.getItem('gymNotes') || '{}'), measure: JSON.parse(localStorage.getItem('gymMeasure') || '[]'), goal: localStorage.getItem('gymGoal'), name: localStorage.getItem('gymName'), muscle: JSON.parse(localStorage.getItem('gymMuscle') || '{}'), nutri: JSON.parse(localStorage.getItem('gymNutri') || 'null'), boss: JSON.parse(localStorage.getItem('gymBoss') || 'null'), links: JSON.parse(localStorage.getItem('gymLinks') || '{}'), plates: JSON.parse(localStorage.getItem('gymPlates') || 'null'), busy: JSON.parse(localStorage.getItem('gymBusy') || '[]'), gym: localStorage.getItem('gymGym'), ready: JSON.parse(localStorage.getItem('gymReady') || '{}'), rest: JSON.parse(localStorage.getItem('gymRest') || 'null'), theme: localStorage.getItem('gymTheme'), session: JSON.parse(localStorage.getItem('gymSession') || 'null'), goals: getGoals() });
   const name = 'gym-sicherung-' + today() + '.json';
   const file = new File([data], name, { type: 'application/json' });
   try {
@@ -1301,6 +1302,7 @@ $('restoreBtn').onclick = () => {
     localStorage.setItem('gymReady', JSON.stringify(d.ready || {}));
     if (d.rest) { Object.assign(rest, d.rest); localStorage.setItem('gymRest', JSON.stringify(rest)); $('restSel').value = rest.sec; $('restAuto').checked = rest.auto; }
     if (d.theme) { localStorage.setItem('gymTheme', d.theme); document.documentElement.classList.toggle('light', d.theme === 'light'); }
+    localStorage.setItem('gymGoals', JSON.stringify(d.goals || []));
     draft = {}; persistDraft();
     persist(); persistPlan(); render();
     $('backupText').value = '';
@@ -1490,7 +1492,69 @@ function sessSummaryHtml() {
   return `<div class="card sum"><b>Training beendet</b> <span class="muted">${m.date}</span><div style="margin-top:6px"><div class="row"><span>Dauer</span><b>${fmtDur(m.sec)}</b></div><div class="row"><span>Übungen</span><b>${m.exs}</b></div><div class="row"><span>Sätze (ohne Aufwärmen)</span><b>${m.sets}</b></div><div class="row"><span>Volumen</span><b>${m.vol.toLocaleString('de-DE')} kg</b></div></div>${m.prs.length ? `<div class="pr">Neue Rekorde<br>${m.prs.map(esc).join('<br>')}</div>` : '<div class="muted">Keine neuen Rekorde in diesem Training.</div>'}<button class="primary" id="sumClose" style="background:#2a2a2a;color:#fff">Schließen</button></div>`;
 }
 
-function render() { renderExList(); renderSessBar(); renderHome(); renderBars(); renderPlans(); renderLight(); renderDays(); renderLog(); renderProgress(); renderWeek(); renderPlan(); renderBw(); renderMs(); renderExtra(); }
+// ---------- Version 23: Fortschritts-Übersicht und Ziele ----------
+let progDays = 84;
+const getGoals = () => JSON.parse(localStorage.getItem('gymGoals') || '[]');
+const f1 = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
+// Veränderung des geschätzten Maximums pro Übung im gewählten Zeitraum (mindestens 2 Trainingstage)
+function exProgress(days) {
+  const since = days >= 99999 ? '' : dAgo(days), out = [];
+  exercises().forEach(ex => {
+    const ss = sessions(ex).filter(s => !since || s[0].date >= since);
+    if (ss.length < 2) return;
+    const b = s => Math.max(...s.map(e1rm));
+    const a = ss[0], z = ss[ss.length - 1], d0 = b(a), d1 = b(z);
+    const wk = Math.max(1, Math.round((Date.parse(z[0].date) - Date.parse(a[0].date)) / 6048e5));
+    out.push({ ex, delta: d1 - d0, wk, now: d1, best: Math.max(...ss.flat().map(e => e.weight)) });
+  });
+  return out.sort((x, y) => y.delta - x.delta);
+}
+// Ziel = Gewicht in einem normalen Arbeitssatz. Schätzung des Datums aus dem Trend der letzten 120 Tage.
+function goalInfo(g) {
+  const ss = sessions(g.ex), all = ss.flat();
+  const cur = all.length ? Math.max(...all.map(e => e.weight)) : 0;
+  if (cur >= g.target) return { cur, done: true, txt: 'Ziel erreicht 🎉' };
+  const since = dAgo(120), pts = ss.filter(s => s[0].date >= since).map(s => [Date.parse(s[0].date) / 864e5, Math.max(...s.map(e => e.weight))]);
+  if (pts.length < 3) return { cur, txt: 'Schätzung ab 3 Trainingstagen' };
+  const n = pts.length, mx = pts.reduce((a, q) => a + q[0], 0) / n, my = pts.reduce((a, q) => a + q[1], 0) / n;
+  const den = pts.reduce((a, q) => a + (q[0] - mx) ** 2, 0);
+  if (!den) return { cur, txt: 'Noch keine Schätzung möglich' };
+  const k = pts.reduce((a, q) => a + (q[0] - mx) * (q[1] - my), 0) / den;
+  if (k <= 0.001) return { cur, txt: 'Kein Aufwärtstrend, keine Schätzung' };
+  const days = (g.target - cur) / k;
+  if (days > 730) return { cur, txt: 'Mehr als 2 Jahre bei diesem Tempo' };
+  return { cur, txt: 'ca. ' + new Date(Date.now() + days * 864e5).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }) };
+}
+function renderProgOv() {
+  const el = $('progOv');
+  if (!el) return;
+  const pr = exProgress(progDays), goals = getGoals(), exs = exercises();
+  const col = d => d >= 1 ? '#34c759' : d > -1 ? '#ff9f0a' : '#ff453a';
+  const rows = pr.map(x => `<div class="entry"><span>${esc(x.ex)}<br><span class="muted">${f1(x.now)} kg geschätztes Max. · bestes Gewicht ${fmt(x.best)} kg</span></span><b style="color:${col(x.delta)};text-align:right">${x.delta >= 0 ? '+' : ''}${f1(x.delta)} kg<br><span class="muted" style="font-weight:400">in ${x.wk} ${x.wk === 1 ? 'Woche' : 'Wochen'}</span></b></div>`).join('');
+  const goalRows = goals.map((g, i) => {
+    const gi = goalInfo(g), p = Math.min(1, gi.cur / g.target), c = 2 * Math.PI * 22;
+    return `<div class="entry"><div style="display:flex;align-items:center;gap:12px"><svg viewBox="0 0 56 56" width="56" height="56"><circle cx="28" cy="28" r="22" fill="none" stroke="#2c2c2e" stroke-width="6"/><circle cx="28" cy="28" r="22" fill="none" stroke="#b4ee45" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 28 28)"/><text x="28" y="32" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">${Math.round(p * 100)}%</text></svg><span>${esc(g.ex)}<br><span class="muted">${fmt(gi.cur)} von ${fmt(g.target)} kg · ${gi.txt}</span></span></div><button class="del" data-gd="${i}">✕</button></div>`;
+  }).join('');
+  el.innerHTML = `<div class="sec"><b>Entwicklung</b><span class="muted">geschätztes Maximum</span></div><div class="chips">${[[28, '4 Wochen'], [84, '12 Wochen'], [99999, 'Alles']].map(([d, t]) => `<button data-pd="${d}" class="${progDays === d ? 'on' : ''}">${t}</button>`).join('')}</div><div class="card">${rows || '<span class="muted">Noch zu wenig Daten. Pro Übung braucht es mindestens 2 Trainingstage im gewählten Zeitraum.</span>'}${rows ? '<div class="muted" style="margin-top:8px">Grün: steigt, gelb: stagniert, rot: fällt.</div>' : ''}</div><div class="sec"><b>Ziele</b><span class="muted">Gewicht in kg</span></div><div class="card">${goalRows || '<span class="muted">Noch kein Ziel. Wähle eine Übung und ein Zielgewicht, zum Beispiel Bankdrücken 100 kg.</span>'}<div class="addex" style="margin-top:10px"><select id="gEx" style="margin:0">${exs.map(x => `<option>${esc(x)}</option>`).join('')}</select><input id="gT" type="text" inputmode="decimal" placeholder="kg" style="margin:0;max-width:90px"><button id="gAdd">+</button></div><div class="muted" style="margin-top:6px">Pro Übung gibt es ein Ziel. Ein neues Ziel ersetzt das alte.</div></div>`;
+  el.querySelectorAll('[data-pd]').forEach(b => b.onclick = () => { progDays = parseInt(b.dataset.pd); renderProgOv(); });
+  el.querySelectorAll('[data-gd]').forEach(b => b.onclick = () => {
+    const l = getGoals(), i = parseInt(b.dataset.gd);
+    if (!confirm('Ziel „' + l[i].ex + '“ löschen?')) return;
+    l.splice(i, 1);
+    localStorage.setItem('gymGoals', JSON.stringify(l));
+    renderProgOv();
+  });
+  $('gAdd').onclick = () => {
+    const ex = $('gEx').value, t = num($('gT').value);
+    if (!ex || isNaN(t) || t <= 0) { alert('Wähle eine Übung und gib ein Zielgewicht in kg ein.'); return; }
+    const l = getGoals().filter(g => g.ex !== ex);
+    l.push({ ex, target: t });
+    localStorage.setItem('gymGoals', JSON.stringify(l));
+    renderProgOv();
+  };
+}
+
+function render() { renderExList(); renderSessBar(); renderHome(); renderBars(); renderPlans(); renderLight(); renderDays(); renderLog(); renderProgress(); renderProgOv(); renderWeek(); renderPlan(); renderBw(); renderMs(); renderExtra(); }
 render();
 </script>
 </body>
