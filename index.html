@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Gym">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
 <title>Gym Tracker</title>
 <style>
   :root { --card: #1c1c1e; --card2: #2c2c2e; --line: #38383a; --mut: #8e8e93; --acc: #b4ee45; --r: 16px; }
@@ -174,11 +177,25 @@
   .sum { border: 2px solid var(--acc); }
   .sum .row { display: flex; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--line); }
   .sum .row:last-of-type { border: 0; }
+
+  /* Version 24: Rückgängig, Korrigieren, Sicherung */
+  #toast { position: fixed; left: 16px; right: 16px; bottom: calc(100px + env(safe-area-inset-bottom)); z-index: 40; align-items: center; justify-content: space-between; gap: 12px; background: var(--card2); border-radius: 16px; padding: 12px 16px; box-shadow: 0 8px 30px #000c; font-size: 15px; }
+  #toast button { border: 0; border-radius: 12px; background: var(--acc); color: #000; padding: 8px 14px; font-weight: 700; font-size: 14px; }
+  .linkbtn { background: none; border: 0; color: var(--acc); font-size: 14px; font-weight: 600; padding: 4px 0; }
+  .card2 { background: var(--card2); border-radius: 14px; padding: 12px; margin: 10px 0; }
+  .vrow { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; }
+
+  /* Version 25: Tausch, verpasste Tage, Als Nächstes */
+  #swapDay { background: none !important; color: var(--acc) !important; text-align: left; padding: 6px 2px; margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+  .rchip { display: inline-block; padding: 6px 12px; border-radius: 16px; margin: 3px 4px 3px 0; font-size: 13px; }
+  .rdy { background: rgba(180,238,69,.16); color: var(--acc); }
+  .rrest { background: rgba(255,159,10,.14); color: #ff9f0a; }
+  .rold { background: rgba(255,69,58,.14); color: #ff453a; }
 </style>
 </head>
 <body>
 <div id="app">
-<header><h1 id="ttl">Home</h1><span class="ver">Version 23</span><button id="themeBtn" class="del" style="color:#8e8e93;font-size:22px">◐</button></header>
+<header><h1 id="ttl">Home</h1><span class="ver">Version 25</span><button id="themeBtn" class="del" style="color:#8e8e93;font-size:22px">◐</button></header>
 
 <section id="home" class="active"><div id="homeView"></div></section>
 
@@ -196,6 +213,8 @@
   <div id="dayTitle" class="muted"></div>
   <button class="primary" id="moveDay" style="background:#2a2a2a">Tag verschieben</button>
   <div id="moveRow" class="days" style="display:none"></div>
+  <button class="primary" id="swapDay" style="background:#2a2a2a">Anderes Training heute</button>
+  <div id="pickLog"></div>
   <div id="prMsg"></div>
   <div id="dayList" class="card"></div>
   <div class="muted">Satz-Typ antippen: W = Aufwärmen, D = Dropset, S = Supersatz</div>
@@ -221,11 +240,15 @@
   <h3>Dein Plan</h3>
   <div id="planOut"></div>
   <h3>Datensicherung</h3>
-  <button class="primary" id="exportBtn">Daten sichern (Datei laden)</button>
+  <div id="storeInfo" class="card"></div>
+  <button class="primary" id="exportBtn">Daten sichern</button>
   <button class="primary" id="csvBtn" style="background:#2a2a2a">Verlauf als CSV laden</button>
+  <div class="sec" style="margin-top:22px"><b>Wiederherstellen</b></div>
   <input type="file" id="restoreFile" accept=".json,application/json">
-  <textarea id="backupText" placeholder="Zum Wiederherstellen: Sicherung hier einfügen" style="height:100px"></textarea>
-  <button class="primary" id="restoreBtn" style="background:#2a2a2a">Sicherung wiederherstellen</button>
+  <textarea id="backupText" placeholder="Oder die Sicherung hier einfügen" style="height:100px"></textarea>
+  <button class="primary" id="restoreBtn" style="background:#2a2a2a">Sicherung prüfen</button>
+  <div id="restoreOut"></div>
+  <div id="undoRestoreBox"></div>
 </section>
 
 <section id="progress">
@@ -258,7 +281,7 @@
 </section>
 
 <section id="extra">
-  <select id="exSel" style="display:none"><option value="cal">Kalender</option><option value="mus">Muskeln</option><option value="boss">Boss Battle</option><option value="dna">Training DNA</option><option value="nut">Ernährung und Wasser</option><option value="pho">Fotos</option><option value="coach">Coach</option><option value="plt">Hantelscheiben</option><option value="yr">Heatmap Jahr</option></select>
+  <select id="exSel" style="display:none"><option value="cal">Kalender</option><option value="exm">Übungen verwalten</option><option value="mus">Muskeln</option><option value="boss">Boss Battle</option><option value="dna">Training DNA</option><option value="nut">Ernährung und Wasser</option><option value="pho">Fotos</option><option value="coach">Coach</option><option value="plt">Hantelscheiben</option><option value="yr">Heatmap Jahr</option></select>
   <div id="exTiles" class="tiles"></div>
   <button id="exBack" class="back" style="display:none">‹ Extras</button>
   <div id="xv"></div>
@@ -272,8 +295,16 @@
   <button data-tab="import" data-t="Plan" aria-label="Plan"><span><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></span>Plan</button>
 </nav>
 <div id="timerBar" class="pr" style="display:none;background:#1e293b;color:#93c5fd"></div>
+<div id="toast" style="display:none"></div>
 
 <script>
+// Speicher prüfen: Blockiert der Browser localStorage, läuft die App im Arbeitsspeicher weiter und warnt
+let storageOk = true;
+try { localStorage.setItem('__t', '1'); localStorage.removeItem('__t'); } catch (e) {
+  storageOk = false;
+  const mem = {};
+  Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: k => Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } } });
+}
 const KEY = 'gymEntries';
 const PLAN = 'gymPlan';
 const DRAFT = 'gymDraft';
@@ -298,6 +329,34 @@ const DAYNAMES = { MONDAY: 0, TUESDAY: 1, WEDNESDAY: 2, THURSDAY: 3, FRIDAY: 4, 
 const e1rm = e => e.weight * (1 + e.reps / 30);
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 let selDay = (new Date().getDay() + 6) % 7;
+const standalone = () => window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+
+// ---------- Version 24: Rückgängig ----------
+let toastT = null;
+function toast(msg, undo) {
+  const el = $('toast');
+  el.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button id="toastUndo">Rückgängig</button>' : ''}`;
+  el.style.display = 'flex';
+  if (undo) $('toastUndo').onclick = () => { undo(); el.style.display = 'none'; };
+  clearTimeout(toastT);
+  toastT = setTimeout(() => { el.style.display = 'none'; }, 9000);
+}
+// Momentaufnahme von allem, was eine Korrektur verändern kann
+const snap = () => JSON.stringify({ entries, plans, notes: localStorage.getItem('gymNotes'), links: localStorage.getItem('gymLinks'), muscle: localStorage.getItem('gymMuscle'), goals: localStorage.getItem('gymGoals'), week: localStorage.getItem('gymWeek'), skips: localStorage.getItem('gymSkips') });
+function restoreSnap(s) {
+  const d = JSON.parse(s);
+  entries = d.entries; plans = d.plans; plan = plans.list[plans.active] || {};
+  [['Notes', d.notes], ['Links', d.links], ['Muscle', d.muscle], ['Goals', d.goals], ['Week', d.week], ['Skips', d.skips]].forEach(([k, v]) => { if (v === null || v === undefined) localStorage.removeItem('gym' + k); else localStorage.setItem('gym' + k, v); });
+  muscleCache = null;
+  persist(); persistPlan(); render();
+}
+function undoable(label, fn) {
+  const s = snap();
+  fn();
+  persist(); persistPlan();
+  toast(label, () => restoreSnap(s));
+  render();
+}
 
 document.querySelectorAll('nav button[data-tab]').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button, section').forEach(x => x.classList.remove('active'));
@@ -343,15 +402,16 @@ $('addPlan').onclick = () => {
   $('planName').value = '';
   switchPlan(name);
 };
+// Plan löschen: mit Rückgängig statt nur einer Frage
 $('delPlan').onclick = () => {
   const names = Object.keys(plans.list);
   if (names.length < 2) { alert('Der letzte Plan kann nicht gelöscht werden.'); return; }
-  if (!confirm('Plan "' + plans.active + '" löschen? Deine Einträge bleiben erhalten.')) return;
-  delete plans.list[plans.active];
-  plans.active = Object.keys(plans.list)[0];
-  plan = plans.list[plans.active];
-  persistPlan();
-  render();
+  const gone = plans.active;
+  undoable('Plan „' + gone + '“ gelöscht', () => {
+    delete plans.list[gone];
+    plans.active = Object.keys(plans.list)[0];
+    plan = plans.list[plans.active];
+  });
 };
 
 // ---------- Pausenuhr: Dauer wählbar, manuell oder automatisch ----------
@@ -502,12 +562,12 @@ function renderPreview() {
   });
   $('doImport').onclick = () => {
     const d = $('importDate').value || today();
-    pending.items.forEach(p => p.reps.forEach(r => entries.push({ id: Date.now() + Math.random(), ex: p.ex, weight: p.weight, reps: r, date: d })));
-    Object.keys(pending.days).forEach(k => { plan[k] = pending.days[k]; });
-    persist(); persistPlan();
+    undoable('Notizen importiert', () => {
+      pending.items.forEach(p => p.reps.forEach(r => entries.push({ id: Date.now() + Math.random(), ex: p.ex, weight: p.weight, reps: r, date: d })));
+      Object.keys(pending.days).forEach(k => { plan[k] = pending.days[k]; });
+    });
     $('importText').value = '';
     $('importOut').innerHTML = '<div class="card">Gespeichert. Dein Plan steht unten und im Reiter Training.</div>';
-    render();
   };
 }
 
@@ -546,7 +606,7 @@ function renderPlan() {
       delete draft[date + '|' + ex];
       persist(); persistDraft(); renderLog();
     };
-    if (f === 'rm') el.onclick = () => { plan[d].exercises.splice(i, 1); persistPlan(); renderPlan(); renderLog(); };
+    if (f === 'rm') el.onclick = () => { const gone = plan[d].exercises[i]; undoable('„' + gone + '“ aus dem Plan entfernt', () => { plan[d].exercises.splice(i, 1); }); };
   });
 }
 
@@ -675,11 +735,11 @@ function renderExtra() {
     $('exTiles').querySelectorAll('button').forEach(b => b.onclick = () => { sel.value = b.dataset.x; exOpen = true; renderExtra(); window.scrollTo(0, 0); });
     return;
   }
-  ({ cal: viewCal, mus: viewMus, boss: viewBoss, dna: viewDna, nut: viewNut, pho: viewPho, coach: viewCoach, plt: viewPlt, yr: viewYear })[sel.value]();
+  ({ cal: viewCal, exm: viewExm, mus: viewMus, boss: viewBoss, dna: viewDna, nut: viewNut, pho: viewPho, coach: viewCoach, plt: viewPlt, yr: viewYear })[sel.value]();
 }
 $('exBack').onclick = () => { exOpen = false; renderExtra(); };
 
-// Kalender
+// Kalender: Tag antippen, dann Sätze korrigieren, löschen oder nachtragen
 let calY = new Date().getFullYear(), calMo = new Date().getMonth(), calSel = '';
 function viewCal() {
   const pad = n => String(n).padStart(2, '0');
@@ -687,18 +747,14 @@ function viewCal() {
   const cnt = {};
   entries.filter(e => e.t !== 'W').forEach(e => { cnt[e.date] = (cnt[e.date] || 0) + 1; });
   let cells = DAYS.map(d => `<div class="h">${d}</div>`).join('') + '<div></div>'.repeat(off);
-  for (let d = 1; d <= nd; d++) { const iso = `${calY}-${pad(calMo + 1)}-${pad(d)}`; cells += `<div data-iso="${iso}" class="${cnt[iso] ? 'l' + lvl(cnt[iso]) : ''} ${iso === today() ? 'now' : ''}">${d}</div>`; }
+  for (let d = 1; d <= nd; d++) { const iso = `${calY}-${pad(calMo + 1)}-${pad(d)}`; cells += `<div data-iso="${iso}" class="${cnt[iso] ? 'l' + lvl(cnt[iso]) : ''} ${iso === calSel ? 'now' : ''}">${d}</div>`; }
   const title = new Date(Date.UTC(calY, calMo, 1)).toLocaleDateString('de-DE', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  let det = '';
-  if (calSel) {
-    const l = entries.filter(e => e.date === calSel).sort((a, b) => a.id - b.id), by = {};
-    l.forEach(e => (by[e.ex] = by[e.ex] || []).push(e));
-    det = `<div class="card"><b>${calSel}</b>` + (l.length ? Object.keys(by).map(x => `<div class="entry"><span>${esc(x)}</span><span class="muted">${by[x].map(e => e.weight + '×' + e.reps).join(', ')}</span></div>`).join('') : '<div class="muted">Kein Training.</div>') + '</div>';
-  }
+  const det = calSel ? dayEditHtml(calSel) : '<div class="muted" style="margin-top:10px">Tippe einen Tag an. Dann kannst du Sätze korrigieren, löschen oder ein vergessenes Training nachtragen.</div>';
   $('xv').innerHTML = `<div class="setbtns" style="align-items:center"><button id="cPrev">‹</button><b style="flex:3;text-align:center">${title}</b><button id="cNext">›</button></div><div class="cal" style="margin-top:10px">${cells}</div>${det}`;
   $('cPrev').onclick = () => { calMo--; if (calMo < 0) { calMo = 11; calY--; } viewCal(); };
   $('cNext').onclick = () => { calMo++; if (calMo > 11) { calMo = 0; calY++; } viewCal(); };
   $('xv').querySelectorAll('[data-iso]').forEach(el => el.onclick = () => { calSel = el.dataset.iso; viewCal(); });
+  if (calSel) bindDayEdit(calSel);
 }
 
 // Muskeln: Sätze der letzten 7 Tage, Körperkarte, vernachlässigte Gruppen
@@ -1020,18 +1076,19 @@ function renderHome() {
   let last = '<span class="muted">Noch kein Training gespeichert.</span>';
   if (ld) {
     const l = real.filter(e => e.date === ld), ago = Math.round((Date.parse(date) - Date.parse(ld)) / 864e5), nm = [...new Set(l.map(e => e.ex))];
-    last = `<b>${ago === 0 ? 'Heute' : ago === 1 ? 'Gestern' : 'Vor ' + ago + ' Tagen'}</b> <span class="muted">${ld}</span><br>${nm.length} ${nm.length === 1 ? 'Übung' : 'Übungen'} · ${l.length} Sätze · ${Math.round(l.reduce((a, e) => a + e.weight * e.reps, 0)).toLocaleString('de-DE')} kg<div class="muted">${nm.slice(0, 4).map(esc).join(', ')}${nm.length > 4 ? ' …' : ''}</div>`;
+    last = `<b>${ago === 0 ? 'Heute' : ago === 1 ? 'Gestern' : 'Vor ' + ago + ' Tagen'}</b> <span class="muted">${ld}</span><br>${nm.length} ${nm.length === 1 ? 'Übung' : 'Übungen'} · ${l.length} Sätze · ${Math.round(l.reduce((a, e) => a + e.weight * e.reps, 0)).toLocaleString('de-DE')} kg<div class="muted">${nm.slice(0, 4).map(esc).join(', ')}${nm.length > 4 ? ' …' : ''}</div><button class="linkbtn" data-fixd="${ld}">Korrigieren</button>`;
   }
   const recs = weekRecords().slice(0, 3);
   const mon = wk[0].iso, pmon = new Date(m0 - 7 * 864e5).toISOString().slice(0, 10);
   const rng = (a, b) => { const l = real.filter(e => e.date >= a && e.date < b); return { sets: l.length, vol: Math.round(l.reduce((x, e) => x + e.weight * e.reps, 0)) }; };
   const cw = rng(mon, '9999'), pw = rng(pmon, mon), dv = cw.vol - pw.vol;
   const lb = localStorage.getItem('gymLastBackup'), bAgo = lb ? Math.round((Date.parse(date) - Date.parse(lb)) / 864e5) : null;
-  const warn = entries.length && (bAgo === null || bAgo >= 14) ? `<div class="pr warn" style="text-align:left">${bAgo === null ? 'Du hast noch nie gesichert.' : 'Letzte Sicherung vor ' + bAgo + ' Tagen.'} Deine Daten liegen nur in diesem Browser.<br><button id="hBackup">Jetzt sichern</button></div>` : '';
+  const warn = entries.length && (bAgo === null || bAgo >= 7) ? `<div class="pr warn" style="text-align:left">${bAgo === null ? 'Du hast noch nie gesichert.' : 'Letzte Sicherung vor ' + bAgo + ' Tagen.'} Deine Daten liegen nur in diesem Browser.<br><button id="hBackup">Jetzt sichern</button></div>` : '';
+  const tip = !standalone() && !localStorage.getItem('gymTipHome') && entries.length > 5 ? `<div class="card"><b>Tipp: als App speichern</b><div class="muted" style="margin-top:6px">Tippe in Safari auf Teilen und dann „Zum Home-Bildschirm“. So löscht der Browser deine Daten nicht nach Inaktivität. Die App startet allerdings leer, sie hat einen eigenen Speicher. Sichere vorher im Reiter Plan und stelle dort in der App wieder her.</div><button class="linkbtn" id="hTipX">Nicht mehr anzeigen</button></div>` : '';
 
   $('homeView').innerHTML = `<div class="hello"><div class="avatar">${esc((name || '?')[0].toUpperCase())}</div><div><b>Hallo${name ? ', ' + esc(name) : ''}</b><div class="muted">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</div></div></div>`
     + (name ? '' : '<input id="hName" placeholder="Wie heißt du?">')
-    + sessSummaryHtml() + `<div class="hero"><div class="art">🏋️</div>${hero}</div>${warn}`
+    + sessSummaryHtml() + nextAfterSummary() + `<div class="hero"><div class="art">🏋️</div>${hero}</div>${swapLinkHtml()}${missedHtml()}${warn}${tip}`
     + `<div class="wk">${wk.map(w => `<button data-wd="${w.i}" class="${trained.has(w.iso) ? 'tr' : ''} ${w.i === ti ? 'now' : ''}"><span class="dot"></span><small>${DAYS[w.i]}</small><b>${w.n}</b></button>`).join('')}</div>`
     + `<div class="card ringrow" style="margin-top:14px">${ring(done.length, exs.length, done.length + '/' + exs.length, 'Übungen heute')}${ring(daysDone, goal, daysDone + '/' + goal, 'Wochenziel')}${ring(water, nd.goal.water, (water / 1000).toFixed(1).replace('.', ',') + ' l', 'Wasser')}</div>`
     + `<div class="grid2" style="margin-top:10px"><div class="card tile2"><span class="muted">Wochenserie</span><span class="v">${streak}</span><span class="muted">${streak === 1 ? 'Woche' : 'Wochen'} am Ziel</span></div><div class="card tile2"><span class="muted">Level ${lvl[1]}</span><b style="font-size:17px;margin-top:4px">${lvl[0]}</b><div class="bar" style="margin:8px 0 2px"><i style="width:${Math.round(lvl[2] * 100)}%"></i></div><span class="muted">${totalDays} Trainingstage</span></div></div>`
@@ -1048,10 +1105,18 @@ function renderHome() {
   if ($('sessEndH')) { $('sessEndH').onclick = endSession; clearInterval(sessTick); sessTick = setInterval(() => { const t = $('sessTimeH'); if (t) t.textContent = fmtDur(sessSec(getSess())); }, 1000); }
   if ($('sumClose')) $('sumClose').onclick = () => { localStorage.removeItem('gymSummary'); renderHome(); };
   if ($('hBackup')) $('hBackup').onclick = () => { $('exportBtn').click(); setTimeout(renderHome, 400); };
+  if ($('hTipX')) $('hTipX').onclick = () => { localStorage.setItem('gymTipHome', '1'); renderHome(); };
   if ($('hName')) $('hName').onchange = () => { localStorage.setItem('gymName', $('hName').value.trim()); renderHome(); };
   hv.querySelectorAll('[data-wd]').forEach(b => b.onclick = () => goTrain(undefined, parseInt(b.dataset.wd)));
   hv.querySelectorAll('[data-hf]').forEach(b => b.onclick = () => { homeFilter = b.dataset.hf; renderHome(); });
   hv.querySelectorAll('[data-pex]').forEach(b => b.onclick = () => goTrain(b.dataset.pex, ti));
+  hv.querySelectorAll('[data-fixd]').forEach(b => b.onclick = () => {
+    const d = b.dataset.fixd;
+    calSel = d; calY = parseInt(d.slice(0, 4)); calMo = parseInt(d.slice(5, 7)) - 1;
+    exOpen = true; $('exSel').value = 'cal';
+    document.querySelector('nav [data-tab="extra"]').click();
+  });
+  bindHomeExtras(hv);
   gymBind(hv);
   animate(hv);
 }
@@ -1123,7 +1188,7 @@ function gymBind(hv) {
 }
 
 // ---------- Version 20: Symbole, Übungsbibliothek, Muskelgruppen ----------
-const ICO = {"home": "<path d=\"M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z\"/>", "train": "<path d=\"M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11\"/>", "chart": "<path d=\"M5 20V11M12 20V4M19 20v-6\"/>", "extra": "<rect x=\"4\" y=\"4\" width=\"7\" height=\"7\" rx=\"2\"/><rect x=\"13\" y=\"4\" width=\"7\" height=\"7\" rx=\"2\"/><rect x=\"4\" y=\"13\" width=\"7\" height=\"7\" rx=\"2\"/><rect x=\"13\" y=\"13\" width=\"7\" height=\"7\" rx=\"2\"/>", "plan": "<path d=\"M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01\"/>", "cal": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M3 10h18M8 3v4M16 3v4\"/>", "mus": "<circle cx=\"12\" cy=\"5\" r=\"2.5\"/><path d=\"M5 21l2-9 5-2 5 2 2 9M9 21v-5M15 21v-5\"/>", "boss": "<path d=\"M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z\"/>", "dna": "<path d=\"M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9M9 7h6M9 17h6\"/>", "nut": "<path d=\"M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z\"/>", "pho": "<path d=\"M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z\"/><circle cx=\"12\" cy=\"13.5\" r=\"3.5\"/>", "coach": "<path d=\"M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z\"/>", "plt": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>", "yr": "<rect x=\"4\" y=\"4\" width=\"4\" height=\"4\"/><rect x=\"10\" y=\"4\" width=\"4\" height=\"4\"/><rect x=\"16\" y=\"4\" width=\"4\" height=\"4\"/><rect x=\"4\" y=\"10\" width=\"4\" height=\"4\"/><rect x=\"10\" y=\"10\" width=\"4\" height=\"4\"/><rect x=\"16\" y=\"10\" width=\"4\" height=\"4\"/><rect x=\"4\" y=\"16\" width=\"4\" height=\"4\"/><rect x=\"10\" y=\"16\" width=\"4\" height=\"4\"/><rect x=\"16\" y=\"16\" width=\"4\" height=\"4\"/>"};
+const ICO = {"home": "<path d=\"M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z\"/>", "train": "<path d=\"M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11\"/>", "chart": "<path d=\"M5 20V11M12 20V4M19 20v-6\"/>", "extra": "<rect x=\"4\" y=\"4\" width=\"7\" height=\"7\" rx=\"2\"/><rect x=\"13\" y=\"4\" width=\"7\" height=\"7\" rx=\"2\"/><rect x=\"4\" y=\"13\" width=\"7\" height=\"7\" rx=\"2\"/><rect x=\"13\" y=\"13\" width=\"7\" height=\"7\" rx=\"2\"/>", "plan": "<path d=\"M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01\"/>", "cal": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M3 10h18M8 3v4M16 3v4\"/>", "mus": "<circle cx=\"12\" cy=\"5\" r=\"2.5\"/><path d=\"M5 21l2-9 5-2 5 2 2 9M9 21v-5M15 21v-5\"/>", "boss": "<path d=\"M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z\"/>", "dna": "<path d=\"M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9M9 7h6M9 17h6\"/>", "nut": "<path d=\"M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z\"/>", "pho": "<path d=\"M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z\"/><circle cx=\"12\" cy=\"13.5\" r=\"3.5\"/>", "coach": "<path d=\"M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z\"/>", "plt": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>", "yr": "<rect x=\"4\" y=\"4\" width=\"4\" height=\"4\"/><rect x=\"10\" y=\"4\" width=\"4\" height=\"4\"/><rect x=\"16\" y=\"4\" width=\"4\" height=\"4\"/><rect x=\"4\" y=\"10\" width=\"4\" height=\"4\"/><rect x=\"10\" y=\"10\" width=\"4\" height=\"4\"/><rect x=\"16\" y=\"10\" width=\"4\" height=\"4\"/><rect x=\"4\" y=\"16\" width=\"4\" height=\"4\"/><rect x=\"10\" y=\"16\" width=\"4\" height=\"4\"/><rect x=\"16\" y=\"16\" width=\"4\" height=\"4\"/>", "exm": "<path d=\"M4 20h4L19 9l-4-4L4 16z\"/><path d=\"M13 7l4 4\"/>"};
 const ico = n => `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICO[n] || ''}</svg>`;
 
 const LIB = ['Bankdrücken', 'Schrägbankdrücken', 'Kurzhantel-Bankdrücken', 'Brustpresse', 'Fliegende', 'Fliegende am Kabel', 'Butterfly', 'Dips', 'Liegestütze', 'Klimmzüge', 'Latzug', 'Rudern', 'Rudern am Kabel', 'Kurzhantelrudern', 'T-Bar-Rudern', 'Rudermaschine', 'Kreuzheben', 'Rumänisches Kreuzheben', 'Schulterdrücken', 'Kurzhantel-Schulterdrücken', 'Seitheben', 'Seitheben am Kabel', 'Frontheben', 'Reverse Flys', 'Face Pulls', 'Shrugs', 'Bizepscurls', 'Hammercurls', 'Preacher Curls', 'Kabelcurls', 'Schrägbankcurls', 'Trizepsdrücken', 'Skullcrusher', 'Overhead Trizepsstrecken', 'Kickbacks', 'Kniebeugen', 'Frontkniebeugen', 'Beinpresse', 'Beinstrecker', 'Beinbeuger', 'Ausfallschritte', 'Bulgarian Split Squats', 'Hip Thrusts', 'Wadenheben', 'Hackenschmidt', 'Crunches', 'Plank', 'Beinheben', 'Kabel-Crunches', 'Russian Twists'];
@@ -1203,7 +1268,7 @@ function renderLog() {
       return `<div class="ex closed" data-open="${esc(ex)}"><span>✓ ${esc(ex)}</span><span class="muted">${n} Sätze</span></div>`;
     }
     const rows = sets.map((s, n) => `<div class="setrow${s.t === 'W' ? ' warm' : ''}${s.ok ? ' ok' : ''}"><button class="wu${s.t ? ' on' : ''}" data-wu="${n}" data-ex="${esc(ex)}">${s.t || '·'}</button><span class="n">${n + 1}</span><input type="text" inputmode="decimal" value="${s.w || ''}" placeholder="0" data-ex="${esc(ex)}" data-n="${n}" data-f="w"><span class="kg">kg</span><span class="x">×</span><input type="number" inputmode="numeric" value="${s.r || ''}" placeholder="0" data-ex="${esc(ex)}" data-n="${n}" data-f="r"><button class="chk${s.ok ? ' on' : ''}" data-chk="${n}" data-ex="${esc(ex)}">✓</button></div>`).join('');
-    return `<div class="ex"><div class="exhead"><b>${esc(ex)}</b><details class="menu"><summary>⋯</summary><div class="menubox"><button data-tut="${esc(ex)}">▶ Anleitung ansehen</button><button data-tutset="${esc(ex)}">🔗 ${getLinks()[ex] ? 'Eigenen Link ändern' : 'Eigenen Link setzen'}</button><button data-busy="${i}">⇄ Ersatzübung (besetzt)</button><button data-mset="${esc(ex)}">Muskelgruppe: ${muscleOf(ex)} ändern</button><button class="del" data-rm="${i}">✕ Aus dem Tag entfernen</button></div></details></div><div class="muted" style="margin:4px 0 2px">${coachTip(ex)}</div>${rows}<input class="exnote" data-note="${esc(ex)}" value="${esc(getNote(ex))}" placeholder="Notiz zur Übung" style="margin-top:10px"><div class="setbtns"><button data-more="${esc(ex)}">+ Satz</button><button data-less="${esc(ex)}">− Satz</button><button class="ok" data-save="${esc(ex)}">Speichern</button></div>${busy === i ? altHtml(ex) : ''}</div>`;
+    return `<div class="ex"><div class="exhead"><b>${esc(ex)}</b><details class="menu"><summary>⋯</summary><div class="menubox"><button data-tut="${esc(ex)}">▶ Anleitung ansehen</button><button data-tutset="${esc(ex)}">🔗 ${getLinks()[ex] ? 'Eigenen Link ändern' : 'Eigenen Link setzen'}</button>${i > 0 ? `<button data-mv="up" data-i="${i}">↑ Nach oben</button><button data-mv="top" data-i="${i}">⤒ Zuerst machen</button>` : ''}${i < p.exercises.length - 1 ? `<button data-mv="down" data-i="${i}">↓ Nach unten</button>` : ''}<button data-busy="${i}">⇄ Ersatzübung (besetzt)</button><button data-mset="${esc(ex)}">Muskelgruppe: ${muscleOf(ex)} ändern</button><button class="del" data-rm="${i}">✕ Aus dem Tag entfernen</button></div></details></div><div class="muted" style="margin:4px 0 2px">${coachTip(ex)}</div>${rows}<input class="exnote" data-note="${esc(ex)}" value="${esc(getNote(ex))}" placeholder="Notiz zur Übung" style="margin-top:10px"><div class="setbtns"><button data-more="${esc(ex)}">+ Satz</button><button data-less="${esc(ex)}">− Satz</button><button class="ok" data-save="${esc(ex)}">Speichern</button></div>${busy === i ? altHtml(ex) : ''}</div>`;
   }).join('');
   // Notiz pro Übung: wird sofort gespeichert
   $('dayList').querySelectorAll('[data-note]').forEach(inp => inp.oninput = () => setNote(inp.dataset.note, inp.value));
@@ -1237,12 +1302,13 @@ function renderLog() {
   $('dayList').querySelectorAll('[data-wu]').forEach(b => b.onclick = () => { const { sets } = setsOf(b.dataset.ex); const s = sets[parseInt(b.dataset.wu)]; s.t = { '': 'W', W: 'D', D: 'S', S: '' }[s.t || '']; persistDraft(); renderLog(); });
   $('dayList').querySelectorAll('[data-chk]').forEach(b => b.onclick = () => { const { sets } = setsOf(b.dataset.ex), s = sets[parseInt(b.dataset.chk)]; s.ok = !s.ok; persistDraft(); if (s.ok && rest.auto && s.t !== 'W') startTimer(rest.sec); if (s.ok && navigator.vibrate) navigator.vibrate(15); renderLog(); });
   $('dayList').querySelectorAll('[data-mset]').forEach(b => b.onclick = () => setMuscle(b.dataset.mset));
+  $('dayList').querySelectorAll('[data-mv]').forEach(b => b.onclick = () => { const i = parseInt(b.dataset.i), dir = b.dataset.mv; undoable('Reihenfolge geändert', () => { const a = plan[selDay].exercises, x = a.splice(i, 1)[0]; a.splice(dir === 'up' ? Math.max(0, i - 1) : dir === 'down' ? Math.min(a.length, i + 1) : 0, 0, x); }); });
   $('dayList').querySelectorAll('[data-busy]').forEach(b => b.onclick = () => { const i = parseInt(b.dataset.busy); busy = busy === i ? -1 : i; if (busy === i) logBusy(); renderLog(); });
   $('dayList').querySelectorAll('[data-alt]').forEach(b => b.onclick = () => { plan[selDay].exercises[parseInt(b.dataset.i)] = b.dataset.alt; busy = -1; persistPlan(); renderLog(); });
   $('dayList').querySelectorAll('[data-tut]').forEach(b => b.onclick = () => openTut(b.dataset.tut));
   $('dayList').querySelectorAll('[data-tutset]').forEach(b => b.onclick = () => setTut(b.dataset.tutset));
-  // Kreuz entfernt die Übung nur aus dem Tagesplan, die Einträge bleiben erhalten
-  $('dayList').querySelectorAll('.del').forEach(el => el.onclick = () => { plan[selDay].exercises.splice(parseInt(el.dataset.rm), 1); persistPlan(); renderLog(); });
+  // Kreuz entfernt die Übung nur aus dem Tagesplan, die Einträge bleiben erhalten (mit Rückgängig)
+  $('dayList').querySelectorAll('[data-rm]').forEach(el => el.onclick = () => { const i = parseInt(el.dataset.rm), gone = plan[selDay].exercises[i]; undoable('„' + gone + '“ aus dem Tag entfernt', () => { plan[selDay].exercises.splice(i, 1); }); });
 }
 
 // Neue Übung zum gewählten Tag hinzufügen
@@ -1258,16 +1324,19 @@ $('addEx').onclick = () => {
 };
 $('date').onchange = renderLog;
 
-// Datensicherung: alles als Textdatei laden, oder aus eingefügtem Text wiederherstellen
+// ---------- Version 24: Sichern und Wiederherstellen ----------
+const validEntry = e => e && typeof e.ex === 'string' && e.ex && /^\d{4}-\d{2}-\d{2}$/.test(e.date || '') && !isNaN(e.weight) && !isNaN(e.reps) && e.id !== undefined && e.id !== null;
+const buildBackup = () => ({ v: 24, saved: new Date().toISOString(), entries, plan, plans, weights: JSON.parse(localStorage.getItem('gymWeights') || '[]'), notes: JSON.parse(localStorage.getItem('gymNotes') || '{}'), measure: JSON.parse(localStorage.getItem('gymMeasure') || '[]'), goal: localStorage.getItem('gymGoal'), name: localStorage.getItem('gymName'), muscle: JSON.parse(localStorage.getItem('gymMuscle') || '{}'), nutri: JSON.parse(localStorage.getItem('gymNutri') || 'null'), boss: JSON.parse(localStorage.getItem('gymBoss') || 'null'), links: JSON.parse(localStorage.getItem('gymLinks') || '{}'), plates: JSON.parse(localStorage.getItem('gymPlates') || 'null'), busy: JSON.parse(localStorage.getItem('gymBusy') || '[]'), gym: localStorage.getItem('gymGym'), ready: JSON.parse(localStorage.getItem('gymReady') || '{}'), rest: JSON.parse(localStorage.getItem('gymRest') || 'null'), theme: localStorage.getItem('gymTheme'), session: JSON.parse(localStorage.getItem('gymSession') || 'null'), goals: getGoals(), skips: JSON.parse(localStorage.getItem('gymSkips') || '{}') });
+
 $('exportBtn').onclick = async () => {
-  const data = JSON.stringify({ entries, plan, plans, weights: JSON.parse(localStorage.getItem('gymWeights') || '[]'), notes: JSON.parse(localStorage.getItem('gymNotes') || '{}'), measure: JSON.parse(localStorage.getItem('gymMeasure') || '[]'), goal: localStorage.getItem('gymGoal'), name: localStorage.getItem('gymName'), muscle: JSON.parse(localStorage.getItem('gymMuscle') || '{}'), nutri: JSON.parse(localStorage.getItem('gymNutri') || 'null'), boss: JSON.parse(localStorage.getItem('gymBoss') || 'null'), links: JSON.parse(localStorage.getItem('gymLinks') || '{}'), plates: JSON.parse(localStorage.getItem('gymPlates') || 'null'), busy: JSON.parse(localStorage.getItem('gymBusy') || '[]'), gym: localStorage.getItem('gymGym'), ready: JSON.parse(localStorage.getItem('gymReady') || '{}'), rest: JSON.parse(localStorage.getItem('gymRest') || 'null'), theme: localStorage.getItem('gymTheme'), session: JSON.parse(localStorage.getItem('gymSession') || 'null'), goals: getGoals() });
+  const data = JSON.stringify(buildBackup());
   const name = 'gym-sicherung-' + today() + '.json';
   const file = new File([data], name, { type: 'application/json' });
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({ files: [file], title: 'Gym-Sicherung' });
       localStorage.setItem('gymLastBackup', today());
-      renderHome();
+      renderHome(); renderStore();
       return;
     }
   } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -1276,38 +1345,123 @@ $('exportBtn').onclick = async () => {
   a.download = name;
   a.click();
   localStorage.setItem('gymLastBackup', today());
-  renderHome();
+  renderHome(); renderStore();
 };
-$('restoreFile').onchange = () => { const f = $('restoreFile').files[0]; if (f) f.text().then(t => { $('backupText').value = t; }); };
+$('restoreFile').onchange = () => { const f = $('restoreFile').files[0]; if (f) f.text().then(t => { $('backupText').value = t; $('restoreBtn').click(); }); };
+
+// Ersetzen: alles auf den Stand der Sicherung setzen
+function applyBackup(d) {
+  const j = (k, v) => v === undefined || v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v));
+  const s = (k, v) => v ? localStorage.setItem(k, v) : localStorage.removeItem(k);
+  entries = d.entries.filter(validEntry);
+  plans = d.plans && d.plans.list ? d.plans : { active: 'Mein Plan', list: { 'Mein Plan': d.plan || {} } };
+  if (!plans.list[plans.active]) plans.list[plans.active] = d.plan || {};
+  plan = plans.list[plans.active];
+  j('gymWeights', d.weights || []); j('gymNotes', d.notes || {}); j('gymMeasure', d.measure || []);
+  s('gymGoal', d.goal); s('gymName', d.name); s('gymGym', d.gym);
+  j('gymMuscle', d.muscle || {}); j('gymNutri', d.nutri); j('gymBoss', d.boss); j('gymLinks', d.links || {});
+  j('gymPlates', d.plates); j('gymBusy', d.busy || []); j('gymReady', d.ready || {}); j('gymGoals', d.goals || []); j('gymSkips', d.skips || {}); localStorage.removeItem('gymWeek');
+  if (d.rest) { Object.assign(rest, d.rest); j('gymRest', rest); $('restSel').value = rest.sec; $('restAuto').checked = rest.auto; }
+  if (d.theme) { s('gymTheme', d.theme); document.documentElement.classList.toggle('light', d.theme === 'light'); }
+  muscleCache = null; draft = {}; persistDraft(); persist(); persistPlan();
+  render();
+}
+// Zusammenführen: nur ergänzen, nichts löschen
+function mergeBackup(d) {
+  const ids = new Set(entries.map(e => String(e.id)));
+  let added = 0;
+  d.entries.filter(validEntry).forEach(e => { if (!ids.has(String(e.id))) { entries.push(e); ids.add(String(e.id)); added++; } });
+  if (d.plans && d.plans.list) Object.keys(d.plans.list).forEach(n => { if (!plans.list[n]) plans.list[n] = d.plans.list[n]; });
+  const mo = (k, o) => { const cur = JSON.parse(localStorage.getItem(k) || '{}'); Object.keys(o || {}).forEach(x => { if (cur[x] === undefined) cur[x] = o[x]; }); localStorage.setItem(k, JSON.stringify(cur)); };
+  mo('gymNotes', d.notes); mo('gymLinks', d.links); mo('gymMuscle', d.muscle);
+  const ul = (k, a, key) => { const cur = JSON.parse(localStorage.getItem(k) || '[]'), seen = new Set(cur.map(key)); (a || []).forEach(x => { if (!seen.has(key(x))) cur.push(x); }); localStorage.setItem(k, JSON.stringify(cur)); };
+  ul('gymWeights', d.weights, x => x.date); ul('gymMeasure', d.measure, x => x.date + x.name); ul('gymBusy', d.busy, x => x); ul('gymGoals', d.goals, x => x.ex);
+  muscleCache = null; persist(); persistPlan(); render();
+  return added;
+}
+// Vor jeder Wiederherstellung wird der jetzige Stand automatisch aufgehoben
+function savePre() {
+  try { localStorage.setItem('gymPreRestore', JSON.stringify({ at: Date.now(), data: buildBackup() })); return true; } catch (e) { return false; }
+}
+function undoRestore() {
+  const p = JSON.parse(localStorage.getItem('gymPreRestore') || 'null');
+  if (!p) return;
+  const cur = buildBackup();
+  applyBackup(p.data);
+  try { localStorage.setItem('gymPreRestore', JSON.stringify({ at: Date.now(), data: cur })); } catch (e) { localStorage.removeItem('gymPreRestore'); }
+  toast('Auf den Stand vor der Wiederherstellung zurückgesetzt');
+}
+function renderUndoBox() {
+  const el = $('undoRestoreBox');
+  if (!el) return;
+  const p = JSON.parse(localStorage.getItem('gymPreRestore') || 'null');
+  if (!p) { el.innerHTML = ''; return; }
+  const n = (p.data.entries || []).length, when = new Date(p.at).toLocaleString('de-DE', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  el.innerHTML = `<div class="card"><b>Letzte Wiederherstellung</b><div class="muted" style="margin-top:4px">Der Stand davor (${n} Einträge, ${when}) ist aufgehoben.</div><button class="primary" id="undoRestore" style="background:#2a2a2a">Rückgängig machen</button></div>`;
+  $('undoRestore').onclick = () => { if (confirm('Auf den Stand vor der letzten Wiederherstellung zurückgehen? Der jetzige Stand wird dabei aufgehoben.')) undoRestore(); };
+}
+
+let restoreData = null;
 $('restoreBtn').onclick = () => {
-  try {
-    const d = JSON.parse($('backupText').value);
-    if (!Array.isArray(d.entries)) throw 0;
-    if (!confirm('Alle jetzigen Daten werden ersetzt. Weiter?')) return;
-    entries = d.entries; plan = d.plan || {};
-    plans = d.plans || { active: 'Mein Plan', list: {} };
-    if (plans.list[plans.active]) plan = plans.list[plans.active]; else plans.list[plans.active] = plan;
-    localStorage.setItem('gymWeights', JSON.stringify(d.weights || []));
-    localStorage.setItem('gymNotes', JSON.stringify(d.notes || {}));
-    localStorage.setItem('gymMeasure', JSON.stringify(d.measure || []));
-    if (d.goal) localStorage.setItem('gymGoal', d.goal);
-    if (d.name) localStorage.setItem('gymName', d.name);
-    localStorage.setItem('gymMuscle', JSON.stringify(d.muscle || {})); muscleCache = null;
-    if (d.nutri) localStorage.setItem('gymNutri', JSON.stringify(d.nutri));
-    if (d.boss) localStorage.setItem('gymBoss', JSON.stringify(d.boss));
-    if (d.links) localStorage.setItem('gymLinks', JSON.stringify(d.links));
-    if (d.plates) localStorage.setItem('gymPlates', JSON.stringify(d.plates));
-    localStorage.setItem('gymBusy', JSON.stringify(d.busy || []));
-    if (d.gym) localStorage.setItem('gymGym', d.gym);
-    localStorage.setItem('gymReady', JSON.stringify(d.ready || {}));
-    if (d.rest) { Object.assign(rest, d.rest); localStorage.setItem('gymRest', JSON.stringify(rest)); $('restSel').value = rest.sec; $('restAuto').checked = rest.auto; }
-    if (d.theme) { localStorage.setItem('gymTheme', d.theme); document.documentElement.classList.toggle('light', d.theme === 'light'); }
-    localStorage.setItem('gymGoals', JSON.stringify(d.goals || []));
-    draft = {}; persistDraft();
-    persist(); persistPlan(); render();
-    $('backupText').value = '';
-  } catch (e) { alert('Das ist keine gültige Sicherung.'); }
+  let d = null;
+  try { d = JSON.parse($('backupText').value); } catch (e) { d = null; }
+  if (!d || !Array.isArray(d.entries)) { restoreData = null; $('restoreOut').innerHTML = '<div class="pr warn" style="text-align:left">Das ist keine gültige Sicherung. Wähle die Datei oder füge ihren ganzen Text ein.</div>'; return; }
+  restoreData = d;
+  const good = d.entries.filter(validEntry), bad = d.entries.length - good.length;
+  const dates = good.map(e => e.date).sort(), exs = new Set(good.map(e => e.ex));
+  const ids = new Set(entries.map(e => String(e.id))), fresh = good.filter(e => !ids.has(String(e.id))).length;
+  const pc = d.plans && d.plans.list ? Object.keys(d.plans.list).length : (d.plan ? 1 : 0);
+  const lose = entries.length - good.length;
+  const when = d.saved ? new Date(d.saved).toLocaleString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }) : 'ohne Datum';
+  $('restoreOut').innerHTML = `<div class="card sum"><b>Sicherung gefunden</b> <span class="muted">${when}</span>
+    <div style="margin-top:6px"><div class="vrow"><span>Einträge</span><b>${good.length}</b></div><div class="vrow"><span>Zeitraum</span><b>${dates.length ? dates[0] + ' bis ' + dates[dates.length - 1] : '–'}</b></div><div class="vrow"><span>Übungen</span><b>${exs.size}</b></div><div class="vrow"><span>Pläne</span><b>${pc}</b></div>${d.name ? `<div class="vrow"><span>Name</span><b>${esc(d.name)}</b></div>` : ''}</div>
+    <div class="muted" style="margin-top:6px">Jetzt auf diesem Gerät: ${entries.length} Einträge, ${exercises().length} Übungen.<br>Neu durch Zusammenführen: ${fresh} Einträge.</div>
+    ${bad ? `<div class="pr warn" style="text-align:left">${bad} ungültige Einträge werden übersprungen.</div>` : ''}
+    ${lose > 0 ? `<div class="pr warn" style="text-align:left">Die Sicherung hat ${lose} Einträge weniger als dein jetziger Stand. Beim Ersetzen gehen sie verloren (du kannst es danach rückgängig machen).</div>` : ''}
+    <button class="primary" id="doMerge">Zusammenführen (nichts geht verloren)</button>
+    <button class="primary" id="doReplace" style="background:#2a2a2a">Ersetzen (alles überschreiben)</button>
+    <button class="linkbtn" id="cancelRestore" style="margin-top:8px">Abbrechen</button></div>`;
+  $('cancelRestore').onclick = () => { restoreData = null; $('restoreOut').innerHTML = ''; };
+  const guard = () => { if (savePre()) return true; return confirm('Für die automatische Sicherung des jetzigen Stands ist nicht genug Speicher frei. Trotzdem fortfahren?'); };
+  $('doMerge').onclick = () => {
+    if (!guard()) return;
+    const added = mergeBackup(restoreData);
+    $('restoreOut').innerHTML = `<div class="card">Fertig. ${added} Einträge hinzugefügt.</div>`;
+    $('backupText').value = ''; restoreData = null;
+    toast(added + ' Einträge hinzugefügt', undoRestore);
+    renderUndoBox();
+  };
+  $('doReplace').onclick = () => {
+    if (!confirm('Alle jetzigen Daten werden durch die Sicherung ersetzt. Der jetzige Stand wird vorher automatisch aufgehoben, du kannst ihn zurückholen. Weiter?')) return;
+    if (!guard()) return;
+    applyBackup(restoreData);
+    $('restoreOut').innerHTML = '<div class="card">Fertig. Die Sicherung ist wiederhergestellt.</div>';
+    $('backupText').value = ''; restoreData = null;
+    toast('Sicherung wiederhergestellt', undoRestore);
+    renderUndoBox();
+  };
 };
+
+// Speicherstatus: Sicherung, dauerhafter Speicher, App-Modus
+async function renderStore() {
+  const el = $('storeInfo');
+  if (!el) return;
+  let per = null, est = null;
+  try {
+    if (navigator.storage && navigator.storage.persisted) per = await navigator.storage.persisted();
+    if (navigator.storage && navigator.storage.estimate) est = await navigator.storage.estimate();
+  } catch (e) {}
+  const lb = localStorage.getItem('gymLastBackup'), ago = lb ? Math.round((Date.parse(today()) - Date.parse(lb)) / 864e5) : null;
+  const sa = standalone();
+  el.innerHTML = `<div class="entry"><span>Letzte Sicherung</span><b>${ago === null ? 'noch nie' : ago === 0 ? 'heute' : 'vor ' + ago + ' Tagen'}</b></div>
+    <div class="entry"><span>Dauerhafter Speicher</span><b>${per === null ? 'unbekannt' : per ? 'ja' : 'nein'}</b></div>
+    <div class="entry"><span>Als App geöffnet</span><b>${sa ? 'ja' : 'nein'}</b></div>
+    ${est && est.usage ? `<div class="entry"><span>Belegt</span><b>${est.usage > 1048576 ? (est.usage / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(est.usage / 1024)) + ' KB'}</b></div>` : ''}
+    ${!storageOk ? '<div class="pr warn" style="text-align:left">Dein Browser lässt kein Speichern zu (zum Beispiel im privaten Modus). Deine Daten gehen verloren, sobald du die Seite schließt. Öffne die Seite in einem normalen Tab.</div>' : ''}
+    ${per === false ? '<button class="primary" id="persistBtn" style="background:#2a2a2a">Dauerhaften Speicher anfragen</button>' : ''}
+    <div class="muted" style="margin-top:8px">${sa ? 'Die App auf dem Home-Bildschirm hat einen eigenen Speicher. Sichere hier regelmäßig.' : 'Tipp: Safari kann Webseiten-Daten nach einiger Zeit ohne Besuch löschen. Tippe auf Teilen und „Zum Home-Bildschirm“, dann bleibt der Speicher erhalten. Die App startet leer: Sichere vorher hier und stelle in der App wieder her.'}</div>`;
+  if ($('persistBtn')) $('persistBtn').onclick = () => { navigator.storage.persist().then(() => renderStore()).catch(() => {}); };
+}
 
 // Pausenuhr: piept am Ende
 let timerEnd = 0, timerId = null;
@@ -1341,15 +1495,17 @@ $('moveDay').onclick = () => {
   row.querySelectorAll('button').forEach(b => b.onclick = () => moveTo(parseInt(b.dataset.to)));
 };
 function moveTo(to) {
-  const list = [0, 1, 2, 3, 4, 5, 6].map(i => plan[i] || null);
-  const item = list.splice(selDay, 1)[0];
-  list.splice(to, 0, item);
-  plan = {};
-  list.forEach((p, i) => { if (p) plan[i] = p; });
-  persistPlan();
-  selDay = to;
+  const from = selDay;
   $('moveRow').style.display = 'none';
-  render();
+  undoable('Tag verschoben', () => {
+    localStorage.removeItem('gymWeek');
+    const list = [0, 1, 2, 3, 4, 5, 6].map(i => plan[i] || null);
+    const item = list.splice(from, 1)[0];
+    list.splice(to, 0, item);
+    plan = {};
+    list.forEach((p, i) => { if (p) plan[i] = p; });
+    selDay = to;
+  });
 }
 
 // ---------- Wochen- und Monatsstatistik ----------
@@ -1538,11 +1694,8 @@ function renderProgOv() {
   el.innerHTML = `<div class="sec"><b>Entwicklung</b><span class="muted">geschätztes Maximum</span></div><div class="chips">${[[28, '4 Wochen'], [84, '12 Wochen'], [99999, 'Alles']].map(([d, t]) => `<button data-pd="${d}" class="${progDays === d ? 'on' : ''}">${t}</button>`).join('')}</div><div class="card">${rows || '<span class="muted">Noch zu wenig Daten. Pro Übung braucht es mindestens 2 Trainingstage im gewählten Zeitraum.</span>'}${rows ? '<div class="muted" style="margin-top:8px">Grün: steigt, gelb: stagniert, rot: fällt.</div>' : ''}</div><div class="sec"><b>Ziele</b><span class="muted">Gewicht in kg</span></div><div class="card">${goalRows || '<span class="muted">Noch kein Ziel. Wähle eine Übung und ein Zielgewicht, zum Beispiel Bankdrücken 100 kg.</span>'}<div class="addex" style="margin-top:10px"><select id="gEx" style="margin:0">${exs.map(x => `<option>${esc(x)}</option>`).join('')}</select><input id="gT" type="text" inputmode="decimal" placeholder="kg" style="margin:0;max-width:90px"><button id="gAdd">+</button></div><div class="muted" style="margin-top:6px">Pro Übung gibt es ein Ziel. Ein neues Ziel ersetzt das alte.</div></div>`;
   el.querySelectorAll('[data-pd]').forEach(b => b.onclick = () => { progDays = parseInt(b.dataset.pd); renderProgOv(); });
   el.querySelectorAll('[data-gd]').forEach(b => b.onclick = () => {
-    const l = getGoals(), i = parseInt(b.dataset.gd);
-    if (!confirm('Ziel „' + l[i].ex + '“ löschen?')) return;
-    l.splice(i, 1);
-    localStorage.setItem('gymGoals', JSON.stringify(l));
-    renderProgOv();
+    const i = parseInt(b.dataset.gd), gone = getGoals()[i];
+    undoable('Ziel „' + gone.ex + '“ gelöscht', () => { const l = getGoals(); l.splice(i, 1); localStorage.setItem('gymGoals', JSON.stringify(l)); });
   });
   $('gAdd').onclick = () => {
     const ex = $('gEx').value, t = num($('gT').value);
@@ -1554,7 +1707,215 @@ function renderProgOv() {
   };
 }
 
-function render() { renderExList(); renderSessBar(); renderHome(); renderBars(); renderPlans(); renderLight(); renderDays(); renderLog(); renderProgress(); renderProgOv(); renderWeek(); renderPlan(); renderBw(); renderMs(); renderExtra(); }
+// ---------- Version 24: Trainings korrigieren ----------
+function dayEditHtml(date) {
+  const l = entries.filter(e => e.date === date).sort((a, b) => a.id - b.id), by = {};
+  l.forEach(e => (by[e.ex] = by[e.ex] || []).push(e));
+  const blocks = Object.keys(by).map(ex => `<div class="card2"><div class="exhead"><b>${esc(ex)}</b><button class="linkbtn" data-dx="${esc(ex)}" style="color:#ff453a">Übung löschen</button></div>${by[ex].map(e => `<div class="setrow"><button class="wu${e.t ? ' on' : ''}" data-et="${e.id}">${e.t || '·'}</button><input type="text" inputmode="decimal" value="${e.weight || ''}" data-ew="${e.id}" placeholder="0"><span class="kg">kg</span><span class="x">×</span><input type="number" inputmode="numeric" value="${e.reps || ''}" data-er="${e.id}" placeholder="0"><button class="del" data-ed="${e.id}">✕</button></div>`).join('')}<div class="setbtns"><button data-ea="${esc(ex)}">+ Satz</button></div></div>`).join('');
+  return `<div class="card"><b>${date}</b><div class="muted" style="margin-top:2px">Tippe in ein Feld, um zu korrigieren. Jede Änderung lässt sich rückgängig machen.</div>${blocks || '<div class="muted" style="margin-top:10px">Kein Training an diesem Tag.</div>'}<div class="sec" style="margin:16px 2px 6px"><b style="font-size:15px">Übung nachtragen</b></div><div class="addex"><input id="xaEx" list="exList" placeholder="Übung" style="margin:0"><input id="xaW" type="text" inputmode="decimal" placeholder="kg" style="margin:0;max-width:78px"><input id="xaR" type="number" inputmode="numeric" placeholder="Wdh" style="margin:0;max-width:78px"><button id="xaAdd">+</button></div></div>`;
+}
+function bindDayEdit(date) {
+  const root = $('xv'), byId = id => entries.find(e => String(e.id) === id);
+  // Heutige Entwürfe verwerfen, damit das Training-Reiter die Korrektur zeigt
+  const touch = () => { Object.keys(draft).forEach(k => { if (k.startsWith(date + '|')) delete draft[k]; }); persistDraft(); };
+  root.querySelectorAll('[data-ew]').forEach(i => i.onchange = () => undoable('Gewicht geändert', () => { touch(); const e = byId(i.dataset.ew); if (e) e.weight = num(i.value) || 0; }));
+  root.querySelectorAll('[data-er]').forEach(i => i.onchange = () => undoable('Wiederholungen geändert', () => { touch(); const e = byId(i.dataset.er); if (e) e.reps = parseInt(i.value) || 0; }));
+  root.querySelectorAll('[data-et]').forEach(b => b.onclick = () => undoable('Satz-Typ geändert', () => { touch(); const e = byId(b.dataset.et); if (e) e.t = { '': 'W', W: 'D', D: 'S', S: '' }[e.t || '']; }));
+  root.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => undoable('Satz gelöscht', () => { touch(); entries = entries.filter(e => String(e.id) !== b.dataset.ed); }));
+  root.querySelectorAll('[data-dx]').forEach(b => b.onclick = () => {
+    const ex = b.dataset.dx;
+    if (!confirm('Alle Sätze von „' + ex + '“ am ' + date + ' löschen?')) return;
+    undoable('Übung am ' + date + ' gelöscht', () => { touch(); entries = entries.filter(e => !(e.date === date && e.ex === ex)); });
+  });
+  root.querySelectorAll('[data-ea]').forEach(b => b.onclick = () => undoable('Satz hinzugefügt', () => {
+    touch();
+    const ex = b.dataset.ea, l = entries.filter(e => e.date === date && e.ex === ex), base = l[l.length - 1] || { weight: 0, reps: 0 };
+    entries.push({ id: Date.now() + Math.random(), ex, weight: base.weight, reps: base.reps, date, t: '' });
+  }));
+  $('xaAdd').onclick = () => {
+    const ex = $('xaEx').value.trim(), w = num($('xaW').value) || 0, r = parseInt($('xaR').value) || 0;
+    if (!ex || (!w && !r)) { alert('Trage eine Übung und mindestens Gewicht oder Wiederholungen ein.'); return; }
+    undoable('Satz nachgetragen', () => { touch(); entries.push({ id: Date.now() + Math.random(), ex, weight: w, reps: r, date, t: '' }); });
+  };
+}
+
+// ---------- Version 24: Übungen verwalten ----------
+const normEx = s => s.toLowerCase().replace(/[^a-zäöüß0-9]/g, '');
+function renameEx(old, nw) {
+  nw = (nw || '').trim();
+  if (!nw || nw === old) return;
+  const merge = exercises().includes(nw);
+  if (merge && !confirm('„' + nw + '“ gibt es schon. „' + old + '“ wird damit zusammengeführt: Alle Sätze, Pläne, Notizen und Ziele landen unter „' + nw + '“. Fortfahren?')) return;
+  undoable(merge ? '„' + old + '“ mit „' + nw + '“ zusammengeführt' : 'Übung umbenannt', () => {
+    entries.forEach(e => { if (e.ex === old) e.ex = nw; });
+    Object.values(plans.list).forEach(p => Object.values(p).forEach(d => { if (d && d.exercises) d.exercises = d.exercises.map(x => x === old ? nw : x).filter((x, i, a) => a.indexOf(x) === i); }));
+    plan = plans.list[plans.active];
+    Object.keys(draft).forEach(k => { if (k.split('|')[1] === old) delete draft[k]; });
+    persistDraft();
+    const mv = (key, fn) => { const o = JSON.parse(localStorage.getItem(key) || 'null'); if (o) { fn(o); localStorage.setItem(key, JSON.stringify(o)); } };
+    const mapKeys = o => { if (o[old] !== undefined) { if (o[nw] === undefined) o[nw] = o[old]; delete o[old]; } };
+    mv('gymNotes', mapKeys); mv('gymLinks', mapKeys); mv('gymMuscle', mapKeys);
+    mv('gymGoals', o => { o.forEach(g => { if (g.ex === old) g.ex = nw; }); const seen = {}; for (let i = o.length - 1; i >= 0; i--) { if (seen[o[i].ex]) o.splice(i, 1); else seen[o[i].ex] = 1; } });
+    muscleCache = null;
+  });
+}
+function viewExm() {
+  const exs = exercises();
+  const rows = exs.map(ex => {
+    const l = entries.filter(e => e.ex === ex), last = l.reduce((a, e) => e.date > a ? e.date : a, '');
+    const sim = exs.filter(o => o !== ex && normEx(o).length >= 4 && normEx(ex).length >= 4 && (normEx(o).includes(normEx(ex)) || normEx(ex).includes(normEx(o))));
+    return `<div class="card"><div class="exhead"><div><b>${esc(ex)}</b><div class="muted">${l.length} Sätze · zuletzt ${last} · ${muscleOf(ex)}</div></div><button class="linkbtn" data-rn="${esc(ex)}">Umbenennen</button></div>${sim.map(o => `<div class="muted" style="margin-top:8px">Ähnlich: <b style="color:#fff">${esc(o)}</b><br><button class="linkbtn" data-mg="${esc(ex)}" data-into="${esc(o)}">→ als „${esc(o)}“ zusammenführen</button></div>`).join('')}</div>`;
+  }).join('');
+  $('xv').innerHTML = `<div class="muted" style="margin:4px 2px 8px">Gleiche Übung unter zwei Namen? Gib beim Umbenennen den Namen einer bestehenden Übung ein, dann werden beide zusammengeführt. Alle Sätze, Pläne, Notizen und Ziele ziehen mit, und du kannst es rückgängig machen.</div>${rows || '<div class="card muted">Noch keine Übungen.</div>'}`;
+  $('xv').querySelectorAll('[data-rn]').forEach(b => b.onclick = () => { const ex = b.dataset.rn, nw = prompt('Neuer Name für „' + ex + '“ (bei einem bestehenden Namen werden beide zusammengeführt):', ex); if (nw !== null) renameEx(ex, nw); });
+  $('xv').querySelectorAll('[data-mg]').forEach(b => b.onclick = () => renameEx(b.dataset.mg, b.dataset.into));
+}
+
+// ---------- Version 25: Wochen-Tausch, verpasste Tage, Als Nächstes ----------
+let pickHome = false, pickLogOpen = false;
+const monIso = () => new Date(Date.now() - todayIdx() * 864e5).toISOString().slice(0, 10);
+const weekRec = () => JSON.parse(localStorage.getItem('gymWeek') || 'null');
+
+// Tage dieser Woche umordnen: src[i] = Index des Tages, der nach i wandert.
+// Die Woche merkt sich den Tausch und stellt die ursprüngliche Reihenfolge am Montag zurück.
+function applyOrder(src) {
+  const old = {};
+  for (let i = 0; i < 7; i++) old[i] = plan[i];
+  let rec = weekRec();
+  if (!rec || rec.mon !== monIso()) rec = { mon: monIso(), perms: {} };
+  const cur = rec.perms[plans.active] || [0, 1, 2, 3, 4, 5, 6];
+  rec.perms[plans.active] = src.map(s => cur[s]);
+  const np = {};
+  src.forEach((s, i) => { if (old[s]) np[i] = old[s]; });
+  Object.keys(plan).forEach(k => delete plan[k]);
+  Object.assign(plan, np);
+  localStorage.setItem('gymWeek', JSON.stringify(rec));
+}
+function weekRollover() {
+  const rec = weekRec();
+  if (!rec || rec.mon === monIso()) return;
+  Object.keys(rec.perms || {}).forEach(name => {
+    const pl = plans.list[name];
+    if (!pl) return;
+    const old = {};
+    for (let i = 0; i < 7; i++) old[i] = pl[i];
+    const np = {};
+    rec.perms[name].forEach((orig, i) => { if (old[i]) np[orig] = old[i]; });
+    Object.keys(pl).forEach(k => delete pl[k]);
+    Object.assign(pl, np);
+  });
+  localStorage.removeItem('gymWeek');
+  plan = plans.list[plans.active];
+  persistPlan();
+}
+
+// Anderes Training heute: tauscht heute mit einem anderen Tag, nur für diese Woche
+function pickerHtml() {
+  const ti = todayIdx();
+  const rows = [0, 1, 2, 3, 4, 5, 6].filter(i => i !== ti).map(i => {
+    const d = plan[i], live = d && d.name !== 'Pause' && d.exercises.length;
+    return `<button class="entry" style="width:100%;background:none;border:0;color:#fff;text-align:left;font-size:16px" data-sw="${i}"><span><b>${DAYS[i]}</b> · ${live ? esc(d.name) : 'Ruhetag'}</span><span class="muted">${live ? d.exercises.length + ' Übungen' : 'Pause'}</span></button>`;
+  }).join('');
+  return `<div class="card"><b>Anderes Training heute</b><div class="muted" style="margin:4px 0 6px">Tippe das Training, das du heute machen willst. Die beiden Tage tauschen nur für diese Woche den Platz, dein Plan bleibt sonst unverändert.</div>${rows}<button class="linkbtn" data-swx="1" style="margin-top:6px">Abbrechen</button></div>`;
+}
+function bindPicker(root) {
+  root.querySelectorAll('[data-sw]').forEach(b => b.onclick = () => swapToday(parseInt(b.dataset.sw)));
+  root.querySelectorAll('[data-swx]').forEach(b => b.onclick = () => { pickHome = false; pickLogOpen = false; render(); });
+}
+function swapToday(j) {
+  const ti = todayIdx(), src = [0, 1, 2, 3, 4, 5, 6];
+  src[ti] = j; src[j] = ti;
+  const nm = plan[j] && plan[j].name !== 'Pause' && plan[j].exercises.length ? plan[j].name : 'Ruhetag';
+  pickHome = false; pickLogOpen = false;
+  undoable('Heute: ' + nm, () => { applyOrder(src); selDay = ti; });
+}
+function renderPickLog() {
+  const el = $('pickLog');
+  if (!el) return;
+  el.innerHTML = pickLogOpen ? pickerHtml() : '';
+  bindPicker(el);
+}
+$('swapDay').onclick = () => { pickLogOpen = !pickLogOpen; renderPickLog(); };
+const swapLinkHtml = () => `<button class="linkbtn" id="hSwap" style="margin:-4px 0 8px">Anderes Training heute</button>${pickHome ? pickerHtml() : ''}`;
+
+// Verpasster Tag: der letzte geplante Tag dieser Woche ohne Training
+function missedInfo() {
+  const ti = todayIdx(), m0 = Date.now() - ti * 864e5, skips = JSON.parse(localStorage.getItem('gymSkips') || '{}');
+  if (localStorage.getItem('gymLater') === today()) return null;
+  if (!entries.some(e => e.date < monIso())) return null;
+  for (let i = ti - 1; i >= 0; i--) {
+    const d = plan[i];
+    if (!d || d.name === 'Pause' || !d.exercises.length) continue;
+    const iso = new Date(m0 - (ti - i) * 864e5).toISOString().slice(0, 10);
+    if (entries.some(e => e.date === iso) || skips[iso]) continue;
+    return { i, iso, name: d.name };
+  }
+  return null;
+}
+function missedHtml() {
+  const m = missedInfo();
+  if (!m) return '';
+  const doneToday = entries.some(e => e.date === today()), can = todayIdx() + (doneToday ? 1 : 0) <= 6;
+  return `<div class="card" style="border:1px solid #ff9f0a"><b>${DAYS[m.i]} verpasst: ${esc(m.name)}</b><div class="muted" style="margin-top:2px">${can ? 'Du kannst das Training diese Woche nachholen. Die folgenden Tage rutschen bis zum nächsten Ruhetag nach, nichts geht verloren.' : 'Diese Woche ist kein Platz mehr zum Nachholen.'}</div><div class="setbtns">${can ? `<button data-ms="catch" data-m="${m.i}">${doneToday ? 'Morgen nachholen' : 'Heute nachholen'}</button>` : ''}<button data-ms="skip" data-iso="${m.iso}">Überspringen</button><button data-ms="later">Später</button></div></div>`;
+}
+function catchUp(m) {
+  const ti = todayIdx(), doneToday = entries.some(e => e.date === today()), t = ti + (doneToday ? 1 : 0);
+  if (t > 6) { alert('Diese Woche ist kein Platz mehr zum Nachholen. Du kannst den Tag überspringen.'); return; }
+  let p = -1;
+  for (let k = t; k < 7; k++) { const d = plan[k]; if (!d || d.name === 'Pause' || !d.exercises.length) { p = k; break; } }
+  const src = [0, 1, 2, 3, 4, 5, 6];
+  if (p >= 0) { src[m] = p; src[t] = m; for (let k = t + 1; k <= p; k++) src[k] = k - 1; }
+  else { src[m] = t; src[t] = m; }
+  const nm = plan[m].name;
+  undoable('„' + nm + '“ nachgeholt (' + DAYS[t] + ')', () => { applyOrder(src); selDay = t; });
+}
+function bindHomeExtras(hv) {
+  if ($('hSwap')) $('hSwap').onclick = () => { pickHome = !pickHome; renderHome(); };
+  bindPicker(hv);
+  hv.querySelectorAll('[data-ms]').forEach(b => b.onclick = () => {
+    const a = b.dataset.ms;
+    if (a === 'catch') catchUp(parseInt(b.dataset.m));
+    else if (a === 'skip') undoable('Tag übersprungen', () => { const s = JSON.parse(localStorage.getItem('gymSkips') || '{}'); s[b.dataset.iso] = 1; localStorage.setItem('gymSkips', JSON.stringify(s)); });
+    else { localStorage.setItem('gymLater', today()); renderHome(); }
+  });
+}
+
+// Als Nächstes: nächster Plantag und Erholung je Muskel (48 Stunden)
+const nextAfterSummary = () => !getSess() && getSum() ? nextCardHtml() : '';
+function nextCardHtml() {
+  const ti = todayIdx(), t0 = Date.parse(today()), last = {};
+  entries.forEach(e => { if (e.t === 'W') return; const m = muscleOf(e.ex); if (m !== 'Sonstige' && (!last[m] || e.date > last[m])) last[m] = e.date; });
+  const rec = {};
+  MUSCLES.forEach(m => { const d = last[m] ? Math.round((t0 - Date.parse(last[m])) / 864e5) : null; rec[m] = { d, ready: d === null || d >= 2 }; });
+  const wdName = n => new Date(t0 + n * 864e5).toLocaleDateString('de-DE', { weekday: 'long' });
+  const live = k => plan[k] && plan[k].name !== 'Pause' && plan[k].exercises.length;
+  let nk = -1, add = 0, nextWeek = false;
+  for (let k = ti + 1; k < 7 && nk < 0; k++) if (live(k)) { nk = k; add = k - ti; }
+  if (nk < 0) for (let k = 0; k <= ti && nk < 0; k++) if (live(k)) { nk = k; add = 7 - ti + k; nextWeek = true; }
+  const muscOf = k => [...new Set(plan[k].exercises.map(muscleOf))].filter(m => m !== 'Sonstige');
+  let box = '<div class="muted" style="margin-top:6px">Kein weiterer Trainingstag im Plan.</div>', hint = '';
+  if (nk >= 0) {
+    const when = add === 1 ? 'morgen' : add === 2 ? 'übermorgen' : wdName(add), blocked = muscOf(nk).filter(m => !rec[m].ready);
+    box = `<div class="vrow" style="margin-top:6px"><span><b>${esc(plan[nk].name)}</b> · ${when}${nextWeek ? ' (nächste Woche)' : ''}</span><span class="muted">${plan[nk].exercises.length} Übungen</span></div><div class="muted">${plan[nk].exercises.slice(0, 4).map(esc).join(', ')}${plan[nk].exercises.length > 4 ? ' …' : ''}</div>`;
+    if (blocked.length && add <= 2) {
+      const alt = [1, 2, 3, 4, 5, 6].map(i => (ti + i) % 7).find(k => k !== nk && live(k) && muscOf(k).every(m => rec[m].ready));
+      hint = `<div class="pr warn" style="text-align:left">${blocked.join(', ')} ${blocked.length > 1 ? 'sind' : 'ist'} ${when} noch in Erholung. ${alt !== undefined ? 'Besser passt: <b>' + esc(plan[alt].name) + '</b> (' + DAYS[alt] + '). Du kannst dann über „Anderes Training heute“ tauschen.' : 'Plane ein leichteres Training oder einen Ruhetag.'}</div>`;
+    }
+  }
+  const chips = MUSCLES.filter(m => rec[m].d !== null).map(m => {
+    const r = rec[m];
+    if (!r.ready) { const w = 2 - r.d; return `<span class="rchip rrest">${m} · erholt ab ${w === 1 ? 'morgen' : wdName(w)}</span>`; }
+    if (r.d >= 6) return `<span class="rchip rold">${m} · seit ${r.d} Tagen nicht dran</span>`;
+    return `<span class="rchip rdy">${m} · bereit</span>`;
+  }).join('');
+  return `<div class="card"><b>Als Nächstes</b>${box}${hint}${chips ? `<div class="muted" style="margin:10px 0 4px">Erholung der Muskeln</div><div>${chips}</div>` : ''}</div>`;
+}
+
+function render() { weekRollover(); renderExList(); renderPickLog(); renderSessBar(); renderHome(); renderBars(); renderPlans(); renderLight(); renderDays(); renderLog(); renderProgress(); renderProgOv(); renderWeek(); renderPlan(); renderBw(); renderMs(); renderExtra(); renderStore(); renderUndoBox(); }
+
+// Dauerhaften Speicher anfragen und Offline-Betrieb einrichten
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
 render();
 </script>
 </body>
